@@ -1,6 +1,7 @@
 
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { MapPin, BriefcaseBusiness } from 'lucide-react'
+import { MapPin, Search } from 'lucide-react'
 
 const jobs = [
   {
@@ -10,7 +11,6 @@ const jobs = [
     location: 'Dhaka, Bangladesh',
     type: 'Full Time',
     salary: '$800 - $1200',
-    logo: 'G',
     color: 'google'
   },
   {
@@ -20,7 +20,6 @@ const jobs = [
     location: 'Remote',
     type: 'Remote',
     salary: '$700 - $1000',
-    logo: 'M',
     color: 'microsoft'
   },
   {
@@ -30,7 +29,6 @@ const jobs = [
     location: 'Dhaka, Bangladesh',
     type: 'Full Time',
     salary: '$900 - $1300',
-    logo: 'A',
     color: 'amazon'
   },
   {
@@ -40,12 +38,24 @@ const jobs = [
     location: 'Chittagong, Bangladesh',
     type: 'Part Time',
     salary: '$500 - $800',
-    logo: 'T',
     color: 'tech'
   }
 ]
 
 function Jobs() {
+  const [searchTerm, setSearchTerm] = useState('')
+
+  const filteredJobs = jobs.filter((job) => {
+    const search = searchTerm.toLowerCase()
+
+    return (
+      job.title.toLowerCase().includes(search) ||
+      job.company.toLowerCase().includes(search) ||
+      job.location.toLowerCase().includes(search) ||
+      job.type.toLowerCase().includes(search)
+    )
+  })
+
   return (
     <div className="jobs-page">
 
@@ -54,47 +64,59 @@ function Jobs() {
         <p>Explore the latest opportunities and build your career.</p>
 
         <div className="jobs-search">
-          <input type="text" placeholder="Search job title..." />
-          <button>Search Jobs</button>
+          <Search size={20} />
+          <input
+            type="text"
+            placeholder="Search job title, company or location..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
+          <button type="button">
+            Search Jobs
+          </button>
         </div>
       </section>
 
       <section className="all-jobs">
         <h2>Available Jobs</h2>
 
-        <div className="all-jobs-grid">
-          {jobs.map((job) => (
-            <div className="job-card" key={job.id}>
-              <div className={`jobs-company-logo ${job.color}`}>
-                {job.company === 'Google' && <strong>Google</strong>}
-                {job.company === 'Microsoft' && <strong>Microsoft</strong>}
-                {job.company === 'Amazon' && <strong>amazon</strong>}
-                {job.company === 'Tech Solutions' && <strong>Tech Solutions</strong>}
+        {filteredJobs.length > 0 ? (
+          <div className="all-jobs-grid">
+            {filteredJobs.map((job) => (
+              <div className="job-card" key={job.id}>
+                <div className={`jobs-company-logo ${job.color}`}>
+                  <strong>{job.company}</strong>
                 </div>
 
-              <h3>{job.title}</h3>
-              <p className="company-name">{job.company}</p>
+                <h3>{job.title}</h3>
+                <p className="company-name">{job.company}</p>
 
-              <div className="jobs-location">
-                <MapPin size={16} />
-                {job.location}
+                <div className="jobs-location">
+                  <MapPin size={16} />
+                  {job.location}
+                </div>
+
+                <div className="job-info">
+                  <span>{job.type}</span>
+                </div>
+
+                <h4>{job.salary} / month</h4>
+
+                <Link to={`/job/${job.id}`} className="apply-btn">
+                  View Details
+                </Link>
               </div>
-
-              <div className="job-info">
-                <span>{job.type}</span>
-              </div>
-
-              <h4>{job.salary} / month</h4>
-
-              <Link
-                to={`/job/${job.id}`}
-                className="apply-btn"
-              >
-                View Details
-              </Link>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        ) : (
+          <div className="no-jobs">
+            <h3>No Jobs Found!</h3>
+            <p>Sorry, no jobs match your search. Try another keyword.</p>
+            <button onClick={() => setSearchTerm('')}>
+              Clear Search
+            </button>
+          </div>
+        )}
       </section>
 
     </div>
@@ -102,4 +124,3 @@ function Jobs() {
 }
 
 export default Jobs
-

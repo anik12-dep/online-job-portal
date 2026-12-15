@@ -93,7 +93,9 @@ function JobDetails() {
           ))}
         </ul>
 
-        <Link to="/jobs" className="apply-btn">Back to Job Listings</Link>
+        <Link to={`/apply/${job.id}`} className="apply-btn">
+         Apply Now
+         </Link>
       </div>
     </div>
   )
