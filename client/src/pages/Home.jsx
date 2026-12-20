@@ -1,8 +1,53 @@
-
-import { Link } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { Search, MapPin, ArrowRight } from 'lucide-react'
+import { fetchJobs } from '../api/jobs.api.js'
+import CompanyLogo from '../components/CompanyLogo.jsx'
 
 function Home() {
+  const navigate = useNavigate()
+  const [search, setSearch] = useState('')
+  const [location, setLocation] = useState('')
+  const [featuredJobs, setFeaturedJobs] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    async function loadFeaturedJobs() {
+      setLoading(true)
+      setError('')
+      try {
+        const res = await fetchJobs(
+          { featured: true, limit: 3 },
+          { signal: controller.signal }
+        )
+        setFeaturedJobs(res?.data?.jobs || [])
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          setError(err.message || 'Unable to load featured jobs right now.')
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false)
+        }
+      }
+    }
+
+    loadFeaturedJobs()
+    return () => controller.abort()
+  }, [])
+
+  const handleHeroSearch = (e) => {
+    e.preventDefault()
+    const params = new URLSearchParams()
+    if (search.trim()) params.set('search', search.trim())
+    if (location.trim()) params.set('location', location.trim())
+    const query = params.toString()
+    navigate(query ? `/jobs?${query}` : '/jobs')
+  }
+
   return (
     <div className="home">
 
@@ -24,12 +69,14 @@ function Home() {
             find the perfect job that matches your skills.
           </p>
 
-          <div className="search-box">
+          <form className="search-box" onSubmit={handleHeroSearch}>
             <div className="search-input">
               <Search size={20} />
               <input
                 type="text"
                 placeholder="Job title or keyword"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
               />
             </div>
 
@@ -38,13 +85,15 @@ function Home() {
               <input
                 type="text"
                 placeholder="Location"
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
               />
             </div>
 
-            <Link to="/jobs" className="search-btn">
+            <button type="submit" className="search-btn search-btn-submit">
               Search Jobs
-            </Link>
-          </div>
+            </button>
+          </form>
 
           <div className="hero-note">
             Start your career journey with JobNest.
@@ -62,61 +111,47 @@ function Home() {
           <p>Explore the latest job opportunities for you.</p>
         </div>
 
-        <div className="job-container">
+        {loading && (
+          <div className="inline-status">Loading featured opportunities...</div>
+        )}
 
-          <div className="job-card">
-            <div className="company-logo google-logo">
-               <span>G</span>
-               <strong>Google</strong>
-               </div>
-            <h3>Frontend Developer</h3>
-            <p className="company-name">Google</p>
-            <div className="job-info">
-              <span>Full Time</span>
-              <span>Dhaka</span>
-            </div>
-            <h4>$800 - $1200 / month</h4>
+        {!loading && error && (
+          <div className="inline-status inline-status-error">{error}</div>
+        )}
+
+        {!loading && !error && featuredJobs.length === 0 && (
+          <div className="no-jobs">
+            <h3>No Featured Jobs Yet</h3>
+            <p>Browse all available openings to find your next role.</p>
             <Link to="/jobs" className="apply-btn">
-              View Details
+              Browse All Jobs
             </Link>
           </div>
+        )}
 
-          <div className="job-card">
-            <div className="company-logo microsoft-logo">
-                <div className="ms-symbol">
-              <i></i><i></i><i></i><i></i>
-              </div>
-               <strong>Microsoft</strong>
+        {!loading && !error && featuredJobs.length > 0 && (
+          <div className="job-container">
+            {featuredJobs.map((job) => (
+              <div className="job-card" key={job._id}>
+                <CompanyLogo
+                  company={job.company}
+                  companyLogoKey={job.companyLogoKey}
+                  variant="featured"
+                />
+                <h3>{job.title}</h3>
+                <p className="company-name">{job.company}</p>
+                <div className="job-info">
+                  <span>{job.type}</span>
+                  <span>{job.location}</span>
                 </div>
-            <h3>UI/UX Designer</h3>
-            <p className="company-name">Microsoft</p>
-            <div className="job-info">
-              <span>Remote</span>
-              <span>Bangladesh</span>
-            </div>
-            <h4>$700 - $1000 / month</h4>
-            <Link to="/jobs" className="apply-btn">
-              View Details
-            </Link>
+                <h4>{job.salary} / month</h4>
+                <Link to={`/job/${job._id}`} className="apply-btn">
+                  View Details
+                </Link>
+              </div>
+            ))}
           </div>
-
-          <div className="job-card">
-            <div className="company-logo amazon-logo">
-             <strong>amazon</strong>
-             </div>
-            <h3>Web Developer</h3>
-            <p className="company-name">Amazon</p>
-            <div className="job-info">
-              <span>Full Time</span>
-              <span>Dhaka</span>
-            </div>
-            <h4>$900 - $1300 / month</h4>
-            <Link to="/jobs" className="apply-btn">
-              View Details
-            </Link>
-          </div>
-
-        </div>
+        )}
       </section>
 
 
@@ -136,4 +171,3 @@ function Home() {
 }
 
 export default Home
-
