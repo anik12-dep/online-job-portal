@@ -24,11 +24,20 @@ export function errorHandler(err, _req, res, _next) {
     message = `Invalid ${err.path}: ${err.value}`
   } else if (err.code === 11000) {
     statusCode = 409
-    const duplicateField = Object.keys(err.keyPattern || {})[0] || 'field'
-    message = `Duplicate value for ${duplicateField}`
+    const duplicateFields = Object.keys(err.keyPattern || {})
+    message =
+      duplicateFields.includes('job') && duplicateFields.includes('applicant')
+        ? 'You have already applied for this job'
+        : `Duplicate value for ${duplicateFields[0] || 'field'}`
   } else if (err.name === 'MulterError') {
     statusCode = 400
-    message = err.message
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      message = 'Resume file size cannot exceed 5 MB'
+    } else if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') {
+      message = 'Only one resume file may be uploaded under the "resume" field'
+    } else {
+      message = err.message
+    }
   } else if (
     err.name === 'JsonWebTokenError' ||
     err.name === 'TokenExpiredError' ||
