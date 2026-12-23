@@ -18,7 +18,7 @@ export const applyToJob = asyncHandler(async (req, res) => {
     const { jobId } = req.validatedParams
     const { name, email, phone, coverLetter } = req.body
 
-    const job = await Job.findById(jobId)
+    const job = await Job.findById(jobId).select('status').lean()
     if (!job) {
       throw new ApiError(404, 'Job not found')
     }
@@ -74,10 +74,12 @@ export const listMyApplications = asyncHandler(async (req, res) => {
 
   const [applications, total] = await Promise.all([
     Application.find(filter)
+      .select('-resume.path -__v')
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit)
-      .populate('job', 'title company location type salary status'),
+      .populate('job', 'title company location type salary status')
+      .lean(),
     Application.countDocuments(filter),
   ])
 
@@ -104,12 +106,12 @@ export const listJobApplications = asyncHandler(async (req, res) => {
   const { jobId } = req.validatedParams
   const { page, limit, status } = req.validatedQuery
 
-  const job = await Job.findById(jobId)
+  const job = await Job.findById(jobId).select('employer').lean()
   if (!job) {
     throw new ApiError(404, 'Job not found')
   }
 
-  const isOwner = job.employer.equals(req.user._id)
+  const isOwner = String(job.employer) === String(req.user._id)
   const isAdmin = req.user.role === USER_ROLES.ADMIN
   if (!isOwner && !isAdmin) {
     throw new ApiError(403, 'You do not have permission to view applications for this job')
@@ -124,10 +126,12 @@ export const listJobApplications = asyncHandler(async (req, res) => {
 
   const [applications, total] = await Promise.all([
     Application.find(filter)
+      .select('-resume.path -__v')
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit)
-      .populate('applicant', 'name email profile'),
+      .populate('applicant', 'name email profile')
+      .lean(),
     Application.countDocuments(filter),
   ])
 

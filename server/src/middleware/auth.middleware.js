@@ -39,6 +39,8 @@ export const authenticate = asyncHandler(async (req, _res, next) => {
   }
 
   const user = await User.findById(decoded.sub)
+    .select('name email role profile createdAt updatedAt')
+    .lean()
   if (!user) {
     throw new ApiError(401, 'User account no longer exists')
   }

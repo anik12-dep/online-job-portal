@@ -106,9 +106,9 @@ const jobSchema = new mongoose.Schema(
   }
 )
 
-jobSchema.index({ status: 1, featured: 1, createdAt: -1 })
+jobSchema.index({ status: 1, featured: -1, createdAt: -1 })
+jobSchema.index({ status: 1, type: 1, featured: -1, createdAt: -1 })
 jobSchema.index({ employer: 1, createdAt: -1 })
-jobSchema.index({ type: 1, status: 1 })
-jobSchema.index({ title: 1, company: 1, location: 1 })
+jobSchema.index({ employer: 1, status: 1, createdAt: -1 })
 
 export const Job = mongoose.model('Job', jobSchema)

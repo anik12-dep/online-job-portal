@@ -65,6 +65,10 @@ const baseEnvSchema = z.object({
   PORT: z.coerce.number().int().positive().default(5000),
   CLIENT_URL: z.string().trim().min(1).default('http://localhost:5173'),
   MONGO_URI: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
+  MONGO_MAX_POOL_SIZE: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(1).max(200).optional()
+  ),
   JWT_SECRET: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
   JWT_EXPIRES_IN: z.string().trim().min(1).default('7d'),
   JWT_COOKIE_NAME: z.string().trim().min(1).default('jobnest_token'),
@@ -141,6 +145,8 @@ export function validateEnv(rawEnv = process.env) {
 
   return Object.freeze({
     ...data,
+    MONGO_MAX_POOL_SIZE:
+      data.MONGO_MAX_POOL_SIZE ?? (data.NODE_ENV === 'production' ? 20 : 10),
     TRUST_PROXY: trustProxy,
     ALLOWED_ORIGINS: Object.freeze(origins),
   })

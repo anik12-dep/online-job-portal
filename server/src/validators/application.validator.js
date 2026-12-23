@@ -49,7 +49,12 @@ export const updateApplicationStatusSchema = z
 
 export const paginationQuerySchema = z
   .object({
-    page: z.coerce.number().int().min(1, 'Page must be at least 1').default(1),
+    page: z.coerce
+      .number()
+      .int()
+      .min(1, 'Page must be at least 1')
+      .max(1000, 'Page cannot exceed 1000')
+      .default(1),
     limit: z.coerce
       .number()
       .int()

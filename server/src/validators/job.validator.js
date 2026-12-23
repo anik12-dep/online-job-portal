@@ -83,7 +83,12 @@ export const listJobsQuerySchema = z
       .transform((val) => val === 'true')
       .optional(),
     status: z.enum([JOB_STATUSES.OPEN, JOB_STATUSES.CLOSED]).optional(),
-    page: z.coerce.number().int().min(1, 'Page must be at least 1').default(1),
+    page: z.coerce
+      .number()
+      .int()
+      .min(1, 'Page must be at least 1')
+      .max(1000, 'Page cannot exceed 1000')
+      .default(1),
     limit: z.coerce
       .number()
       .int()
@@ -96,7 +101,12 @@ export const listJobsQuerySchema = z
 export const employerJobsQuerySchema = z
   .object({
     status: z.enum(Object.values(JOB_STATUSES)).optional(),
-    page: z.coerce.number().int().min(1, 'Page must be at least 1').default(1),
+    page: z.coerce
+      .number()
+      .int()
+      .min(1, 'Page must be at least 1')
+      .max(1000, 'Page cannot exceed 1000')
+      .default(1),
     limit: z.coerce
       .number()
       .int()

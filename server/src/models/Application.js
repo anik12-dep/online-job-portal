@@ -108,7 +108,9 @@ const applicationSchema = new mongoose.Schema(
 
 // Prevent duplicate applications for the same job by the same applicant
 applicationSchema.index({ job: 1, applicant: 1 }, { unique: true })
-applicationSchema.index({ applicant: 1, createdAt: -1 })
+applicationSchema.index({ job: 1, createdAt: -1 })
 applicationSchema.index({ job: 1, status: 1, createdAt: -1 })
+applicationSchema.index({ applicant: 1, createdAt: -1 })
+applicationSchema.index({ applicant: 1, status: 1, createdAt: -1 })
 
 export const Application = mongoose.model('Application', applicationSchema)

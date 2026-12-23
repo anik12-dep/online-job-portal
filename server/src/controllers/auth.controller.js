@@ -66,7 +66,7 @@ export const getCurrentUser = asyncHandler(async (req, res) => {
     success: true,
     message: 'Authenticated user retrieved successfully',
     data: {
-      user: req.user.toJSON(),
+      user: typeof req.user.toJSON === 'function' ? req.user.toJSON() : req.user,
     },
   })
 })

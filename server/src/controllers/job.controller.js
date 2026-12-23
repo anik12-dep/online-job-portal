@@ -50,10 +50,12 @@ export const listJobs = asyncHandler(async (req, res) => {
 
   const [jobs, total] = await Promise.all([
     Job.find(filter)
+      .select('-description -requirements -__v')
       .sort({ featured: -1, createdAt: -1 })
       .skip(skip)
       .limit(limit)
-      .populate('employer', 'name email profile.companyName'),
+      .populate('employer', 'name profile.companyName')
+      .lean(),
     Job.countDocuments(filter),
   ])
 
@@ -79,8 +81,11 @@ export const listJobs = asyncHandler(async (req, res) => {
 export const getJobById = asyncHandler(async (req, res) => {
   const { id } = req.validatedParams
 
-  const job = await Job.findById(id).populate('employer', 'name email profile.companyName')
-  if (!job || job.status === JOB_STATUSES.ARCHIVED) {
+  const job = await Job.findOne({ _id: id, status: { $ne: JOB_STATUSES.ARCHIVED } })
+    .select('-__v')
+    .populate('employer', 'name profile.companyName')
+    .lean()
+  if (!job) {
     throw new ApiError(404, 'Job not found')
   }
 
@@ -100,7 +105,12 @@ export const listEmployerJobs = asyncHandler(async (req, res) => {
   }
 
   const [jobs, total] = await Promise.all([
-    Job.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit),
+    Job.find(filter)
+      .select('-__v')
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
     Job.countDocuments(filter),
   ])
 
