@@ -8,6 +8,8 @@ import zlib from 'node:zlib'
 if (!process.env.JWT_SECRET) {
   process.env.JWT_SECRET = crypto.randomBytes(32).toString('hex')
 }
+process.env.RATE_LIMIT_UPLOAD_MAX = process.env.RATE_LIMIT_UPLOAD_MAX || '100'
+process.env.RATE_LIMIT_AUTH_MAX = process.env.RATE_LIMIT_AUTH_MAX || '100'
 
 const { default: app } = await import('../src/app.js')
 const { connectDB, disconnectDB } = await import('../src/config/db.js')

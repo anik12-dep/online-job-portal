@@ -2,12 +2,15 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { fileURLToPath } from 'node:url'
+import { env } from '../config/env.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
 export const SERVER_ROOT = path.resolve(__dirname, '..', '..')
-export const RESUME_UPLOAD_ROOT = path.resolve(SERVER_ROOT, 'uploads', 'resumes')
+export const RESUME_UPLOAD_ROOT = env.RESUME_UPLOAD_DIR
+  ? path.resolve(env.RESUME_UPLOAD_DIR)
+  : path.resolve(SERVER_ROOT, 'uploads', 'resumes')
 export const MAX_RESUME_SIZE_BYTES = 5 * 1024 * 1024 // 5 MB
 
 export const ALLOWED_RESUME_TYPES = Object.freeze({

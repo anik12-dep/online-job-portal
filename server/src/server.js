@@ -1,10 +1,18 @@
 import app from './app.js'
 import { env } from './config/env.js'
 import { connectDB, disconnectDB } from './config/db.js'
+import { ensureResumeUploadDir, RESUME_UPLOAD_ROOT } from './utils/fileSecurity.js'
 
 let server
 
 async function startServer() {
+  if (env.NODE_ENV === 'production' && !env.RESUME_UPLOAD_DIR) {
+    console.warn(
+      `[storage] RESUME_UPLOAD_DIR is not set; using local directory (${RESUME_UPLOAD_ROOT}). Mount a persistent volume in production to avoid losing uploaded resumes on container restarts.`
+    )
+  }
+
+  await ensureResumeUploadDir()
   await connectDB()
 
   server = app.listen(env.PORT, () => {

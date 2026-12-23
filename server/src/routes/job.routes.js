@@ -12,6 +12,8 @@ import {
   listJobApplications,
 } from '../controllers/application.controller.js'
 import { authenticate, authorize } from '../middleware/auth.middleware.js'
+import { uploadLimiter } from '../middleware/rateLimit.middleware.js'
+import { sanitizeRequest } from '../middleware/sanitize.middleware.js'
 import { uploadResume, validateUploadedResume } from '../middleware/upload.middleware.js'
 import {
   validateBody,
@@ -76,9 +78,11 @@ router.post(
   '/:jobId/apply',
   authenticate,
   authorize(USER_ROLES.JOB_SEEKER),
+  uploadLimiter,
   validateParams(applyJobParamSchema),
   uploadResume,
   validateUploadedResume,
+  sanitizeRequest,
   validateBody(applyJobSchema),
   applyToJob
 )
