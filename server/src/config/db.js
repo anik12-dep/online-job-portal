@@ -1,5 +1,6 @@
 import mongoose from 'mongoose'
 import { env } from './env.js'
+import { logger } from '../utils/logger.js'
 
 const READY_STATE_MAP = {
   0: 'disconnected',
@@ -9,6 +10,7 @@ const READY_STATE_MAP = {
 }
 
 let listenersRegistered = false
+let connectionPromise = null
 
 function registerConnectionListeners() {
   if (listenersRegistered) {
@@ -16,11 +18,11 @@ function registerConnectionListeners() {
   }
 
   mongoose.connection.on('error', (err) => {
-    console.error('[db] MongoDB connection error:', err.message)
+    logger.error('MongoDB connection error', { errorMessage: err.message })
   })
 
   mongoose.connection.on('disconnected', () => {
-    console.warn('[db] MongoDB disconnected.')
+    logger.warn('MongoDB disconnected')
   })
 
   listenersRegistered = true
@@ -54,26 +56,68 @@ export function getConnectionOptions() {
 
 export async function connectDB() {
   if (!env.MONGO_URI) {
-    console.warn('[db] MONGO_URI is not configured. Skipping MongoDB connection.')
+    logger.warn('MONGO_URI is not configured; skipping MongoDB connection')
     return null
   }
 
   registerConnectionListeners()
 
+  if (mongoose.connection.readyState === 1) {
+    return mongoose.connection
+  }
+
+  if (connectionPromise) {
+    return connectionPromise
+  }
+
+  connectionPromise = mongoose
+    .connect(env.MONGO_URI, getConnectionOptions())
+    .then((conn) => {
+      logger.info('MongoDB connected', {
+        database: conn.connection.name,
+      })
+      return conn
+    })
+    .catch((error) => {
+      logger.error('Failed to connect to MongoDB', {
+        errorMessage: error.message,
+      })
+      if (env.NODE_ENV === 'production') {
+        throw error
+      }
+      return null
+    })
+    .finally(() => {
+      connectionPromise = null
+    })
+
+  return connectionPromise
+}
+
+export async function pingDatabase(timeoutMs = 2000) {
+  if (!env.MONGO_URI) {
+    return { ok: false, status: 'not_configured' }
+  }
+
+  if (mongoose.connection.readyState !== 1 || !mongoose.connection.db) {
+    return { ok: false, status: READY_STATE_MAP[mongoose.connection.readyState] ?? 'disconnected' }
+  }
+
   try {
-    const conn = await mongoose.connect(env.MONGO_URI, getConnectionOptions())
-    console.log(`[db] MongoDB connected: ${conn.connection.host}/${conn.connection.name}`)
-    return conn
-  } catch (error) {
-    console.error('[db] Failed to connect to MongoDB:', error.message)
-    if (env.NODE_ENV === 'production') {
-      throw error
-    }
-    return null
+    await Promise.race([
+      mongoose.connection.db.admin().ping(),
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('Database ping timed out')), timeoutMs)
+      ),
+    ])
+    return { ok: true, status: 'connected' }
+  } catch {
+    return { ok: false, status: 'unreachable' }
   }
 }
 
 export async function disconnectDB() {
+  connectionPromise = null
   if (mongoose.connection.readyState !== 0) {
     await mongoose.disconnect()
   }

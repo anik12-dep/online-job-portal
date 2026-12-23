@@ -32,7 +32,16 @@ const resumeSchema = new mongoose.Schema(
     },
     path: {
       type: String,
-      required: true,
+      default: null,
+    },
+    storageProvider: {
+      type: String,
+      enum: ['local', 's3'],
+      default: 'local',
+    },
+    objectKey: {
+      type: String,
+      default: null,
     },
   },
   { _id: false }
@@ -96,8 +105,9 @@ const applicationSchema = new mongoose.Schema(
     toJSON: {
       transform(_doc, ret) {
         if (ret.resume) {
-          // Do not expose internal server filesystem path in API responses
+          // Do not expose internal server filesystem path or object storage key
           delete ret.resume.path
+          delete ret.resume.objectKey
         }
         delete ret.__v
         return ret

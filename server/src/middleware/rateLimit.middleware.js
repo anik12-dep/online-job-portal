@@ -26,7 +26,9 @@ export function createRateLimiters(overrides = {}) {
     ...(store && { store }),
     skip: (req) =>
       req.method === 'GET' &&
-      (req.path === '/health' || req.originalUrl === '/api/health'),
+      (req.path === '/health' ||
+        req.path === '/health/live' ||
+        req.path === '/health/ready'),
     handler: buildHandler('Too many API requests, please try again later.'),
   })
 

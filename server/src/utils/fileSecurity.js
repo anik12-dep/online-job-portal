@@ -216,9 +216,8 @@ export function isValidDocxArchive(buffer) {
   return contentTypesText.includes('<Types') && documentText.includes('<')
 }
 
-export async function verifyResumeFileSignature(filePath, ext) {
-  const buffer = await fs.readFile(filePath)
-  if (buffer.length === 0) {
+export function verifyResumeBufferSignature(buffer, ext) {
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
     return false
   }
 
@@ -238,4 +237,9 @@ export async function verifyResumeFileSignature(filePath, ext) {
   }
 
   return false
+}
+
+export async function verifyResumeFileSignature(filePath, ext) {
+  const buffer = await fs.readFile(filePath)
+  return verifyResumeBufferSignature(buffer, ext)
 }

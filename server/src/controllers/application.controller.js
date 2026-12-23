@@ -1,41 +1,43 @@
-import fs from 'node:fs/promises'
 import path from 'node:path'
+import { Readable } from 'node:stream'
 import { Application } from '../models/Application.js'
 import { Job, JOB_STATUSES } from '../models/Job.js'
 import { USER_ROLES } from '../models/User.js'
+import { storageService } from '../services/storage.service.js'
 import { ApiError } from '../utils/ApiError.js'
 import { asyncHandler } from '../utils/asyncHandler.js'
-import {
-  resolveSafeResumePath,
-  safeUnlink,
-  sanitizeDownloadFilename,
-} from '../utils/fileSecurity.js'
+import { sanitizeDownloadFilename } from '../utils/fileSecurity.js'
 
 export const applyToJob = asyncHandler(async (req, res) => {
-  const uploadedFilePath = req.file?.path
+  const { jobId } = req.validatedParams
+  const { name, email, phone, coverLetter } = req.body
+
+  const job = await Job.findById(jobId).select('status').lean()
+  if (!job) {
+    throw new ApiError(404, 'Job not found')
+  }
+
+  if (job.status === JOB_STATUSES.CLOSED || job.status === JOB_STATUSES.ARCHIVED) {
+    throw new ApiError(400, `Cannot apply to a ${job.status} job`)
+  }
+
+  const existingApplication = await Application.findOne({
+    job: job._id,
+    applicant: req.user._id,
+  }).lean()
+
+  if (existingApplication) {
+    throw new ApiError(409, 'You have already applied for this job')
+  }
+
+  const storedFilename = req.file.generatedFilename || req.file.filename
+  const storedLocation = await storageService.saveResume({
+    buffer: req.file.buffer,
+    filename: storedFilename,
+    mimeType: req.file.mimetype,
+  })
 
   try {
-    const { jobId } = req.validatedParams
-    const { name, email, phone, coverLetter } = req.body
-
-    const job = await Job.findById(jobId).select('status').lean()
-    if (!job) {
-      throw new ApiError(404, 'Job not found')
-    }
-
-    if (job.status === JOB_STATUSES.CLOSED || job.status === JOB_STATUSES.ARCHIVED) {
-      throw new ApiError(400, `Cannot apply to a ${job.status} job`)
-    }
-
-    const existingApplication = await Application.findOne({
-      job: job._id,
-      applicant: req.user._id,
-    }).lean()
-
-    if (existingApplication) {
-      throw new ApiError(409, 'You have already applied for this job')
-    }
-
     const application = await Application.create({
       job: job._id,
       applicant: req.user._id,
@@ -44,11 +46,13 @@ export const applyToJob = asyncHandler(async (req, res) => {
       phone,
       coverLetter,
       resume: {
-        filename: req.file.filename,
+        filename: storedFilename,
         originalName: req.file.originalname,
         mimeType: req.file.mimetype,
         size: req.file.size,
-        path: uploadedFilePath,
+        path: storedLocation.path,
+        storageProvider: storedLocation.storageProvider,
+        objectKey: storedLocation.objectKey,
       },
     })
 
@@ -58,7 +62,7 @@ export const applyToJob = asyncHandler(async (req, res) => {
       data: { application },
     })
   } catch (error) {
-    await safeUnlink(uploadedFilePath)
+    await storageService.deleteResume(storedLocation)
     throw error
   }
 })
@@ -74,7 +78,7 @@ export const listMyApplications = asyncHandler(async (req, res) => {
 
   const [applications, total] = await Promise.all([
     Application.find(filter)
-      .select('-resume.path -__v')
+      .select('-resume.path -resume.objectKey -__v')
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit)
@@ -126,7 +130,7 @@ export const listJobApplications = asyncHandler(async (req, res) => {
 
   const [applications, total] = await Promise.all([
     Application.find(filter)
-      .select('-resume.path -__v')
+      .select('-resume.path -resume.objectKey -__v')
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit)
@@ -199,15 +203,9 @@ export const downloadApplicationResume = asyncHandler(async (req, res) => {
     throw new ApiError(403, 'You do not have permission to download this resume')
   }
 
-  const safePath = resolveSafeResumePath(application.resume?.filename)
-  if (!safePath) {
-    throw new ApiError(404, 'Resume file not found')
-  }
-
-  try {
-    await fs.access(safePath)
-  } catch {
-    throw new ApiError(404, 'Resume file is unavailable on disk')
+  const resource = await storageService.getResumeDownload(application.resume)
+  if (!resource) {
+    throw new ApiError(404, 'Resume file is unavailable')
   }
 
   const ext = path.extname(application.resume.filename) || '.pdf'
@@ -218,5 +216,23 @@ export const downloadApplicationResume = asyncHandler(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('Cache-Control', 'no-store')
 
-  res.sendFile(safePath)
+  if (resource.type === 'stream') {
+    if (resource.contentLength) {
+      res.setHeader('Content-Length', String(resource.contentLength))
+    }
+    const nodeStream =
+      typeof resource.stream.pipe === 'function'
+        ? resource.stream
+        : Readable.fromWeb(resource.stream)
+    nodeStream.on('error', () => {
+      if (!res.headersSent) {
+        res.status(502).json({ success: false, message: 'Failed to stream resume file' })
+      } else {
+        res.end()
+      }
+    })
+    return nodeStream.pipe(res)
+  }
+
+  return res.sendFile(resource.filePath)
 })

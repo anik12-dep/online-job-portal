@@ -5,6 +5,7 @@ import cookieParser from 'cookie-parser'
 import { env } from './config/env.js'
 import { corsOptions } from './config/cors.js'
 import apiRoutes from './routes/index.js'
+import { requestLoggerMiddleware } from './middleware/requestLogger.middleware.js'
 import { csrfOriginCheck } from './middleware/csrf.middleware.js'
 import { apiLimiter } from './middleware/rateLimit.middleware.js'
 import { sanitizeRequest } from './middleware/sanitize.middleware.js'
@@ -14,6 +15,7 @@ import { errorHandler } from './middleware/error.middleware.js'
 const app = express()
 
 app.set('trust proxy', env.TRUST_PROXY)
+app.use(requestLoggerMiddleware)
 
 app.use(
   helmet({

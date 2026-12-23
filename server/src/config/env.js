@@ -75,8 +75,21 @@ const baseEnvSchema = z.object({
   JWT_COOKIE_MAX_AGE_DAYS: z.coerce.number().int().positive().default(7),
   COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
   TRUST_PROXY: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+  RESUME_STORAGE_PROVIDER: z.enum(['local', 's3']).default('local'),
   RESUME_UPLOAD_DIR: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
+  S3_BUCKET: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
+  S3_REGION: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
+  S3_ACCESS_KEY_ID: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
+  S3_SECRET_ACCESS_KEY: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
+  S3_ENDPOINT: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
   REDIS_URL: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
+  LOG_LEVEL: z.preprocess(
+    emptyToUndefined,
+    z.enum(['debug', 'info', 'warn', 'error', 'silent']).optional()
+  ),
+  SLOW_REQUEST_THRESHOLD_MS: z.coerce.number().int().positive().default(1000),
+  SENTRY_DSN: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
+  VERCEL: z.preprocess(emptyToUndefined, z.string().trim().optional()),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
   RATE_LIMIT_API_MAX: z.coerce.number().int().positive().default(200),
   RATE_LIMIT_AUTH_MAX: z.coerce.number().int().positive().default(15),
@@ -114,6 +127,20 @@ export function validateEnv(rawEnv = process.env) {
 
   const trustProxy = parseTrustProxy(data.TRUST_PROXY)
 
+  if (data.RESUME_STORAGE_PROVIDER === 's3') {
+    const missingS3 = ['S3_BUCKET', 'S3_REGION', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'].filter(
+      (key) => !data[key]
+    )
+    if (missingS3.length > 0) {
+      throw new Error(
+        `Invalid S3 storage configuration: missing required variables (${missingS3.join(', ')})`
+      )
+    }
+    if (data.S3_ENDPOINT && !parseUrl(data.S3_ENDPOINT)) {
+      throw new Error('Invalid S3_ENDPOINT: must be a valid URL')
+    }
+  }
+
   if (data.NODE_ENV === 'production') {
     if (!data.MONGO_URI) {
       throw new Error('Production configuration error: MONGO_URI is required in production')
@@ -143,8 +170,12 @@ export function validateEnv(rawEnv = process.env) {
     }
   }
 
+  const defaultLogLevel = data.NODE_ENV === 'test' ? 'silent' : 'info'
+
   return Object.freeze({
     ...data,
+    IS_VERCEL: data.VERCEL === '1' || data.VERCEL === 'true',
+    LOG_LEVEL: data.LOG_LEVEL ?? defaultLogLevel,
     MONGO_MAX_POOL_SIZE:
       data.MONGO_MAX_POOL_SIZE ?? (data.NODE_ENV === 'production' ? 20 : 10),
     TRUST_PROXY: trustProxy,
