@@ -1,13 +1,32 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Upload, ArrowLeft, Send } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { fetchJobById } from '../api/jobs.api.js'
-import { submitJobApplication } from '../api/applications.api.js'
+import {
+  createResumeUploadSession,
+  submitJobApplication,
+  submitJobApplicationWithSession,
+  uploadFileToPresignedUrl,
+} from '../api/applications.api.js'
 import { useAuth } from '../context/useAuth.js'
 
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024
 const ALLOWED_EXTENSIONS = ['.pdf', '.doc', '.docx']
+const EXTENSION_MIME_MAP = {
+  '.pdf': 'application/pdf',
+  '.doc': 'application/msword',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+}
+
+function resolveMimeType(file) {
+  if (file.type && file.type.trim()) {
+    return file.type.trim().toLowerCase()
+  }
+  const lower = file.name.toLowerCase()
+  const matchedExt = ALLOWED_EXTENSIONS.find((ext) => lower.endsWith(ext))
+  return matchedExt ? EXTENSION_MIME_MAP[matchedExt] : ''
+}
 
 function ApplyJob() {
   const { id } = useParams()
@@ -25,9 +44,17 @@ function ApplyJob() {
   }))
 
   const [resume, setResume] = useState(null)
+  const [uploadState, setUploadState] = useState({
+    status: 'idle', // idle | uploading | uploaded | ready_local | error | expired
+    progress: 0,
+    sessionId: null,
+    expiresAt: null,
+  })
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
+  const uploadSequenceRef = useRef(0)
+  const submitInFlightRef = useRef(false)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -61,36 +88,119 @@ function ApplyJob() {
     if (error) setError('')
   }
 
+  const startResumeUpload = async (file) => {
+    const seq = ++uploadSequenceRef.current
+    const mimeType = resolveMimeType(file)
+
+    setUploadState({
+      status: 'uploading',
+      progress: 0,
+      sessionId: null,
+      expiresAt: null,
+    })
+
+    try {
+      const sessionRes = await createResumeUploadSession({
+        jobId: id,
+        fileName: file.name,
+        mimeType,
+        size: file.size,
+      })
+
+      if (uploadSequenceRef.current !== seq) return
+
+      const sessionData = sessionRes?.data || {}
+      if (sessionData.mode === 'direct_multipart') {
+        setUploadState({
+          status: 'ready_local',
+          progress: 100,
+          sessionId: null,
+          expiresAt: null,
+        })
+        return
+      }
+
+      if (!sessionData.uploadUrl || !sessionData.sessionId) {
+        throw new Error('Invalid upload session response from server.')
+      }
+
+      await uploadFileToPresignedUrl({
+        uploadUrl: sessionData.uploadUrl,
+        file,
+        headers: sessionData.requiredHeaders || { 'Content-Type': mimeType },
+        onProgress: (percent) => {
+          if (uploadSequenceRef.current !== seq) return
+          setUploadState((prev) => ({
+            ...prev,
+            status: 'uploading',
+            progress: percent,
+          }))
+        },
+      })
+
+      if (uploadSequenceRef.current !== seq) return
+
+      setUploadState({
+        status: 'uploaded',
+        progress: 100,
+        sessionId: sessionData.sessionId,
+        expiresAt: sessionData.expiresAt || null,
+      })
+    } catch (err) {
+      if (uploadSequenceRef.current !== seq) return
+      const msg = err.message || 'Resume upload failed. Please try again.'
+      setUploadState({
+        status: 'error',
+        progress: 0,
+        sessionId: null,
+        expiresAt: null,
+      })
+      setError(msg)
+      toast.error(msg)
+    }
+  }
+
   const handleFileChange = (e) => {
     const file = e.target.files?.[0] || null
     setError('')
 
     if (!file) {
+      uploadSequenceRef.current += 1
       setResume(null)
+      setUploadState({ status: 'idle', progress: 0, sessionId: null, expiresAt: null })
       return
     }
 
     const lowerName = file.name.toLowerCase()
     const hasAllowedExt = ALLOWED_EXTENSIONS.some((ext) => lowerName.endsWith(ext))
     if (!hasAllowedExt) {
+      uploadSequenceRef.current += 1
       setResume(null)
+      setUploadState({ status: 'idle', progress: 0, sessionId: null, expiresAt: null })
       setError('Only PDF, DOC, and DOCX resume files are allowed.')
       e.target.value = ''
       return
     }
 
     if (file.size > MAX_FILE_SIZE_BYTES) {
+      uploadSequenceRef.current += 1
       setResume(null)
+      setUploadState({ status: 'idle', progress: 0, sessionId: null, expiresAt: null })
       setError('Resume file size cannot exceed 5 MB.')
       e.target.value = ''
       return
     }
 
     setResume(file)
+    startResumeUpload(file)
   }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    if (submitInFlightRef.current || submitting || submitted) {
+      return
+    }
+
     setError('')
 
     if (!resume) {
@@ -98,23 +208,72 @@ function ApplyJob() {
       return
     }
 
-    const payload = new FormData()
-    payload.append('name', formData.name.trim())
-    payload.append('email', formData.email.trim())
-    payload.append('phone', formData.phone.trim())
-    payload.append('coverLetter', formData.coverLetter.trim())
-    payload.append('resume', resume)
+    if (uploadState.status === 'uploading') {
+      setError('Please wait for your resume upload to finish before submitting.')
+      return
+    }
 
+    if (uploadState.status === 'error') {
+      setError('Resume upload failed. Please re-select your resume before submitting.')
+      return
+    }
+
+    if (
+      uploadState.status === 'expired' ||
+      (uploadState.status === 'uploaded' &&
+        uploadState.expiresAt &&
+        new Date(uploadState.expiresAt).getTime() <= Date.now())
+    ) {
+      setUploadState((prev) => ({
+        ...prev,
+        status: 'expired',
+        sessionId: null,
+      }))
+      setError('Your resume upload session has expired. Please re-select your resume to upload again.')
+      return
+    }
+
+    if (uploadState.status !== 'uploaded' && uploadState.status !== 'ready_local') {
+      setError('Please upload and verify your resume before submitting.')
+      return
+    }
+
+    submitInFlightRef.current = true
     setSubmitting(true)
     try {
-      await submitJobApplication(id, payload)
+      if (uploadState.status === 'uploaded' && uploadState.sessionId) {
+        await submitJobApplicationWithSession(id, {
+          name: formData.name.trim(),
+          email: formData.email.trim(),
+          phone: formData.phone.trim(),
+          coverLetter: formData.coverLetter.trim(),
+          uploadSessionId: uploadState.sessionId,
+        })
+      } else {
+        const payload = new FormData()
+        payload.append('name', formData.name.trim())
+        payload.append('email', formData.email.trim())
+        payload.append('phone', formData.phone.trim())
+        payload.append('coverLetter', formData.coverLetter.trim())
+        payload.append('resume', resume)
+        await submitJobApplication(id, payload)
+      }
+
       toast.success('Application submitted successfully!')
       setSubmitted(true)
     } catch (err) {
       const msg = err.message || 'Unable to submit your application.'
+      if (/expired/i.test(msg)) {
+        setUploadState((prev) => ({
+          ...prev,
+          status: 'expired',
+          sessionId: null,
+        }))
+      }
       setError(msg)
       toast.error(msg)
     } finally {
+      submitInFlightRef.current = false
       setSubmitting(false)
     }
   }
@@ -245,7 +404,34 @@ function ApplyJob() {
               required
             />
           </div>
-          {resume && <p className="resume-name">{resume.name}</p>}
+          {resume && (
+            <div className="resume-upload-status">
+              <p className="resume-name">{resume.name}</p>
+              {uploadState.status === 'uploading' && (
+                <div className="resume-upload-progress" aria-live="polite">
+                  <div className="resume-progress-bar">
+                    <div
+                      className="resume-progress-fill"
+                      style={{ width: `${uploadState.progress}%` }}
+                    />
+                  </div>
+                  <span>Uploading resume... {uploadState.progress}%</span>
+                </div>
+              )}
+              {uploadState.status === 'uploaded' && (
+                <span className="resume-upload-verified">Resume uploaded and ready</span>
+              )}
+              {(uploadState.status === 'error' || uploadState.status === 'expired') && (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => startResumeUpload(resume)}
+                >
+                  Retry Upload
+                </button>
+              )}
+            </div>
+          )}
 
           <label htmlFor="apply-cover">Cover Letter</label>
           <textarea
@@ -259,7 +445,18 @@ function ApplyJob() {
             required
           />
 
-          <button type="submit" className="apply-submit-btn" disabled={submitting}>
+          <button
+            type="submit"
+            className="apply-submit-btn"
+            disabled={
+              submitting ||
+              submitted ||
+              uploadState.status === 'uploading' ||
+              (Boolean(resume) &&
+                uploadState.status !== 'uploaded' &&
+                uploadState.status !== 'ready_local')
+            }
+          >
             <Send size={18} /> {submitting ? 'Submitting...' : 'Submit Application'}
           </button>
         </form>

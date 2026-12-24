@@ -233,6 +233,7 @@ describe('Phase 5.2.3 Observability & Vercel Readiness', () => {
           JWT_SECRET: crypto.randomBytes(24).toString('hex'),
           CLIENT_URL: 'https://jobnest.example.com',
           TRUST_PROXY: '1',
+          REDIS_URL: 'redis://127.0.0.1:6379',
           LOG_LEVEL: 'silent',
         },
         encoding: 'utf8',
@@ -250,6 +251,7 @@ describe('Phase 5.2.3 Observability & Vercel Readiness', () => {
           JWT_SECRET: crypto.randomBytes(24).toString('hex'),
           CLIENT_URL: 'https://jobnest.example.com',
           TRUST_PROXY: '1',
+          REDIS_URL: 'redis://127.0.0.1:6379',
           RESUME_STORAGE_PROVIDER: 's3',
         }),
       /Invalid S3 storage configuration/
@@ -261,6 +263,7 @@ describe('Phase 5.2.3 Observability & Vercel Readiness', () => {
       JWT_SECRET: crypto.randomBytes(24).toString('hex'),
       CLIENT_URL: 'https://jobnest.example.com',
       TRUST_PROXY: '1',
+      REDIS_URL: 'redis://127.0.0.1:6379',
       RESUME_STORAGE_PROVIDER: 's3',
       S3_BUCKET: 'jobnest-private-resumes',
       S3_REGION: 'us-east-1',

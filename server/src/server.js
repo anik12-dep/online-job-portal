@@ -1,6 +1,7 @@
 import app from './app.js'
 import { env } from './config/env.js'
 import { connectDB, disconnectDB } from './config/db.js'
+import { disconnectRedis } from './config/redis.js'
 import { ensureResumeUploadDir, RESUME_UPLOAD_ROOT } from './utils/fileSecurity.js'
 import { logger } from './utils/logger.js'
 
@@ -32,6 +33,7 @@ async function shutdown(signal, exitCode = 0) {
     await new Promise((resolve) => server.close(resolve))
   }
   await disconnectDB()
+  await disconnectRedis()
   process.exit(exitCode)
 }
 

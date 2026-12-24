@@ -39,6 +39,15 @@ export const applyJobSchema = z
   })
   .strict()
 
+export const applyJobWithSessionSchema = applyJobSchema
+  .extend({
+    uploadSessionId: z
+      .string({ required_error: 'Upload session ID is required' })
+      .trim()
+      .regex(/^[a-f0-9]{64}$/i, 'Invalid upload session ID format'),
+  })
+  .strict()
+
 export const updateApplicationStatusSchema = z
   .object({
     status: z.enum(APPLICATION_STATUSES, {
@@ -62,5 +71,11 @@ export const paginationQuerySchema = z
       .max(50, 'Limit cannot exceed 50')
       .default(10),
     status: z.enum(APPLICATION_STATUSES).optional(),
+  })
+  .strict()
+
+export const downloadResumeQuerySchema = z
+  .object({
+    mode: z.enum(['stream', 'signed-url']).default('stream'),
   })
   .strict()

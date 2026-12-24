@@ -24,6 +24,7 @@ import { USER_ROLES } from '../models/User.js'
 import {
   applyJobParamSchema,
   applyJobSchema,
+  applyJobWithSessionSchema,
   paginationQuerySchema,
 } from '../validators/application.validator.js'
 import {
@@ -73,6 +74,26 @@ router.delete(
   deleteJob
 )
 
+const validateApplicationBody = validateBody(applyJobSchema)
+const validateSessionApplicationBody = validateBody(applyJobWithSessionSchema)
+
+function handleApplicationInput(req, res, next) {
+  if (req.is('multipart/form-data')) {
+    return uploadResume(req, res, (uploadErr) => {
+      if (uploadErr) return next(uploadErr)
+      return validateUploadedResume(req, res, (valErr) => {
+        if (valErr) return next(valErr)
+        return sanitizeRequest(req, res, (sanErr) => {
+          if (sanErr) return next(sanErr)
+          return validateApplicationBody(req, res, next)
+        })
+      })
+    })
+  }
+
+  return validateSessionApplicationBody(req, res, next)
+}
+
 // Job-scoped application routes
 router.post(
   '/:jobId/apply',
@@ -80,10 +101,7 @@ router.post(
   authorize(USER_ROLES.JOB_SEEKER),
   uploadLimiter,
   validateParams(applyJobParamSchema),
-  uploadResume,
-  validateUploadedResume,
-  sanitizeRequest,
-  validateBody(applyJobSchema),
+  handleApplicationInput,
   applyToJob
 )
 

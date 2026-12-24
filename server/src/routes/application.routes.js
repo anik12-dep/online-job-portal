@@ -13,6 +13,7 @@ import {
 import { USER_ROLES } from '../models/User.js'
 import {
   applicationIdParamSchema,
+  downloadResumeQuerySchema,
   paginationQuerySchema,
   updateApplicationStatusSchema,
 } from '../validators/application.validator.js'
@@ -40,6 +41,7 @@ router.get(
   '/:id/resume',
   authenticate,
   validateParams(applicationIdParamSchema),
+  validateQuery(downloadResumeQuerySchema),
   downloadApplicationResume
 )
 

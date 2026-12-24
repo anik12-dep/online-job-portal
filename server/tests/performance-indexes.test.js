@@ -103,6 +103,7 @@ describe('Phase 5.2.2 MongoDB Index & Query Optimization', () => {
           JWT_SECRET: crypto.randomBytes(24).toString('hex'),
           CLIENT_URL: 'https://jobnest.example.com',
           TRUST_PROXY: '1',
+          REDIS_URL: 'redis://127.0.0.1:6379',
         },
         encoding: 'utf8',
       }

@@ -1017,6 +1017,40 @@ body {
   font-size: 13px;
 }
 
+.resume-upload-status {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.resume-upload-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: #1e40af;
+}
+
+.resume-progress-bar {
+  width: 100%;
+  height: 8px;
+  background: #dbeafe;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.resume-progress-fill {
+  height: 100%;
+  background: #2563eb;
+  transition: width 0.2s ease;
+}
+
+.resume-upload-verified {
+  font-size: 13px;
+  color: #15803d;
+  font-weight: 500;
+}
+
 .apply-submit-btn {
   display: inline-flex;
   align-items: center;

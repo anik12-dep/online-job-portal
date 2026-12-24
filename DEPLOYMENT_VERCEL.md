@@ -5,7 +5,8 @@
 - **Frontend Vercel Project:** Root Directory `client/` (Vite React SPA, `npm run build` -> `dist/`, SPA rewrites configured in `client/vercel.json`).
 - **Backend Vercel Project:** Root Directory `server/` (Express 5 serverless function at `server/api/index.js`, routed via `server/vercel.json`).
 - **Database:** MongoDB Atlas replica set (serverless connection reuse via `connectDB()` in `server/src/config/db.js`).
-- **Resume Storage:** Private S3-compatible bucket (`RESUME_STORAGE_PROVIDER=s3`). Local disk storage is **not persistent** on Vercel serverless functions.
+- **Resume Storage:** Private S3-compatible bucket (`RESUME_STORAGE_PROVIDER=s3`) with browser-to-S3/R2 pre-signed direct uploads to `uploads-pending/` (`POST /api/uploads/resume-session`), bounded server verification, server-side promotion to `resumes/`, and authenticated downloads (`GET /api/applications/:id/resume`), eliminating the 4.5 MB Vercel Function payload bottleneck. Local disk storage is **not persistent** on Vercel serverless functions.
+- **Distributed Rate Limiting:** Shared Redis store (`REDIS_URL` via `ioredis` + `rate-limit-redis`, **required** in `NODE_ENV=production` and Vercel environments) with separate namespaces (`rl:api:`, `rl:auth:`, `rl:upload:`), failing open on general API reads and failing closed (`503`) on sensitive auth and upload routes during Redis outages.
 
 ---
 
@@ -32,19 +33,34 @@
 | `RESUME_STORAGE_PROVIDER` | `local` | `s3` | `s3` | Must be `s3` on Vercel for persistent private storage |
 | `S3_BUCKET` | Optional | Private bucket name | Private bucket name | Bucket must block all public access |
 | `S3_REGION` | Optional | Bucket region (or `auto` for R2) | Bucket region (or `auto` for R2) | Required when `RESUME_STORAGE_PROVIDER=s3` |
-| `S3_ACCESS_KEY_ID` | Optional | Least-privilege IAM key | Least-privilege IAM key | PutObject / GetObject / DeleteObject on `resumes/*` only |
+| `S3_ACCESS_KEY_ID` | Optional | Least-privilege IAM key | Least-privilege IAM key | `PutObject`, `GetObject`, `HeadObject`, `DeleteObject`, `CopyObject` on `uploads-pending/*` & `resumes/*` |
 | `S3_SECRET_ACCESS_KEY` | Optional | IAM secret | IAM secret | Never expose in client |
 | `S3_ENDPOINT` | Optional | R2/Spaces endpoint if non-AWS | R2/Spaces endpoint if non-AWS | Optional custom S3-compatible endpoint |
+| `S3_UPLOAD_URL_EXPIRES_SECONDS` | `300` | `300` | `300` | Pre-signed PUT TTL in seconds (30–900) |
+| `S3_DOWNLOAD_URL_EXPIRES_SECONDS` | `120` | `120` | `120` | Pre-signed GET TTL in seconds (30–600) |
 | `LOG_LEVEL` | `info` | `info` | `info` | Supports `debug`, `info`, `warn`, `error`, `silent` |
 | `SLOW_REQUEST_THRESHOLD_MS` | `1000` | `1000` | `1000` | Flags slow requests in structured JSON logs and metrics |
-| `REDIS_URL` | Optional | Distributed Redis URL | Distributed Redis URL | Required for cross-instance rate limiting on Vercel |
+| `REDIS_URL` | Optional | Distributed Redis URL (`redis://` / `rediss://`) | Distributed Redis URL (`redis://` / `rediss://`) | **Required** in production & Vercel (`rl:api:`, `rl:auth:`, `rl:upload:`) |
 | `SENTRY_DSN` | Optional | Optional error tracking DSN | Optional error tracking DSN | External error monitoring credential (if enabled) |
 
 ---
 
-## Known Serverless Constraints & Production Blockers
+## AWS S3 vs. Cloudflare R2 & Orphan Upload Cleanup Strategy
 
-1. **Private Object Storage (`RESUME_STORAGE_PROVIDER=s3`):** Required before production deployment on Vercel because Vercel's filesystem is ephemeral and non-shared across invocations.
-2. **Distributed Rate Limiting (`REDIS_URL`):** The built-in `express-rate-limit` memory store is per-process and does **not** enforce global limits across concurrent Vercel Function instances. Wire a shared Redis store (e.g., Upstash Redis / `rate-limit-redis`) before relying on rate limits at scale.
-3. **Vercel Request Payload Limit (4.5 MB):** Vercel Functions cap incoming request bodies at 4.5 MB; uploads between 4.5 MB and 5 MB will be rejected at Vercel's edge unless direct pre-signed S3 uploads are introduced or client max size is lowered to 4 MB.
-4. **Index Sync:** Run `npm --prefix server run db:indexes` (dry-run) and `npm --prefix server run db:indexes -- --apply` during deployment because `autoIndex` is disabled in production.
+1. **Pre-signed Browser `PUT` Compatibility:**
+   - The backend `S3Client` disables default checksum hoisting on pre-signed URLs (`requestChecksumCalculation: 'WHEN_REQUIRED'`) so `@aws-sdk/s3-request-presigner` does not embed empty-body CRC32 checksum query parameters (`x-amz-checksum-crc32=AAAAAA==`).
+   - Pre-signed uploads retain `ServerSideEncryption: 'AES256'` and return exact signed headers (`Content-Type` and `x-amz-server-side-encryption: AES256`) in `requiredHeaders`, which the frontend `XMLHttpRequest` sends verbatim.
+   - **Bucket CORS Policy:** Configure CORS on AWS S3 / Cloudflare R2 to allow `PUT` from exact `CLIENT_URL` origins with `AllowedHeaders: ["Content-Type", "x-amz-server-side-encryption"]`.
+   - **AWS S3 vs Cloudflare R2:** AWS S3 uses standard regional endpoints (omit `S3_ENDPOINT`), whereas Cloudflare R2 uses `S3_REGION=auto`, `S3_ENDPOINT=https://<account_id>.r2.cloudflarestorage.com` (with `forcePathStyle: true`), and treats `AES256` SSE with R2's built-in encryption at rest.
+2. **Staging Prefix & Abandoned Upload Cleanup:**
+   - Unverified browser `PUT` uploads write only to `uploads-pending/<uuid><ext>`, never directly to `resumes/`.
+   - After server verification succeeds, `applyToJob` copies/promotes the object to `resumes/<uuid><ext>` and deletes the `uploads-pending/` object.
+   - Configure a 24-hour S3/R2 Bucket Lifecycle expiration rule on the `uploads-pending/` prefix to reap abandoned direct browser uploads automatically, and run `npm --prefix server run db:cleanup-uploads` as a concurrency-safe periodic sweep for expired/failed sessions (which never deletes any object referenced by an `Application`).
+
+---
+
+## Remaining External Setup Before Live Production Cutover
+
+1. **Private Object Storage Bucket (`RESUME_STORAGE_PROVIDER=s3`):** Provision a private AWS S3 or Cloudflare R2 bucket with Block Public Access enabled, configure the `uploads-pending/` 24h Lifecycle rule and CORS (`PUT`, `Content-Type`, `x-amz-server-side-encryption`), and supply least-privilege credentials (`PutObject`, `GetObject`, `HeadObject`, `DeleteObject`).
+2. **Distributed Redis Instance (`REDIS_URL`):** Supply an Upstash Redis or compatible TLS Redis (`rediss://`) endpoint so `apiLimiter`, `authLimiter`, and `uploadLimiter` enforce shared limits across Vercel Function instances.
+3. **Database & Storage Verification Scripts:** Run `npm --prefix server run db:indexes -- --apply` during release and use `npm --prefix server run db:resumes` / `npm --prefix server run db:cleanup-uploads` for maintenance (`autoIndex` is disabled in production).

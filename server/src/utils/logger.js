@@ -9,9 +9,9 @@ const LEVEL_PRIORITY = Object.freeze({
 })
 
 const SENSITIVE_KEY_PATTERN =
-  /(password|confirmpassword|token|jwt|secret|cookie|authorization|set-cookie|mongo_uri|mongouri|accesskeyid|secretaccesskey|s3_access_key_id|s3_secret_access_key|dsn|resume|buffer|coverletter|email|phone)/i
+  /(password|confirmpassword|token|jwt|secret|cookie|authorization|set-cookie|mongo_uri|mongouri|redis_url|redisurl|accesskeyid|secretaccesskey|s3_access_key_id|s3_secret_access_key|dsn|uploadurl|presigned|resume|buffer|coverletter|email|phone)/i
 
-const URI_CREDENTIALS_PATTERN = /(mongodb(?:\+srv)?:\/\/)([^:@\s]+):([^@\s]+)@/gi
+const URI_CREDENTIALS_PATTERN = /((?:mongodb(?:\+srv)?|rediss?):\/\/)([^:@\s]*):([^@\s]+)@/gi
 
 export function redactString(value) {
   if (typeof value !== 'string') return value

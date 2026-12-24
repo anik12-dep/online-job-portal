@@ -77,6 +77,7 @@ describe('Phase 5.1 Security Hardening', () => {
 
   it('strictly validates TRUST_PROXY, production HTTPS CLIENT_URL, and production secrets', () => {
     const validJwt = crypto.randomBytes(24).toString('hex')
+    const validRedis = 'redis://127.0.0.1:6379'
 
     assert.throws(
       () =>
@@ -85,6 +86,7 @@ describe('Phase 5.1 Security Hardening', () => {
           JWT_SECRET: validJwt,
           CLIENT_URL: 'https://jobnest.example.com',
           TRUST_PROXY: '1',
+          REDIS_URL: validRedis,
         }),
       /MONGO_URI is required in production/
     )
@@ -97,6 +99,7 @@ describe('Phase 5.1 Security Hardening', () => {
           JWT_SECRET: 'short_secret',
           CLIENT_URL: 'https://jobnest.example.com',
           TRUST_PROXY: '1',
+          REDIS_URL: validRedis,
         }),
       /at least 32 characters/
     )
@@ -109,6 +112,7 @@ describe('Phase 5.1 Security Hardening', () => {
           JWT_SECRET: 'replace_with_a_long_random_secret_key',
           CLIENT_URL: 'https://jobnest.example.com',
           TRUST_PROXY: '1',
+          REDIS_URL: validRedis,
         }),
       /placeholder or weak/
     )
@@ -121,6 +125,7 @@ describe('Phase 5.1 Security Hardening', () => {
           MONGO_URI: 'mongodb://127.0.0.1:27017/jobnest',
           JWT_SECRET: validJwt,
           CLIENT_URL: 'https://jobnest.example.com',
+          REDIS_URL: validRedis,
         }),
       /TRUST_PROXY must be explicitly set in production/
     )
@@ -144,6 +149,7 @@ describe('Phase 5.1 Security Hardening', () => {
           JWT_SECRET: validJwt,
           CLIENT_URL: '*',
           TRUST_PROXY: 'false',
+          REDIS_URL: validRedis,
         }),
       /Invalid CLIENT_URL/
     )
@@ -155,6 +161,7 @@ describe('Phase 5.1 Security Hardening', () => {
           JWT_SECRET: validJwt,
           CLIENT_URL: 'http://jobnest.example.com',
           TRUST_PROXY: '1',
+          REDIS_URL: validRedis,
         }),
       /must use https:\/\/ in production/
     )
@@ -174,6 +181,7 @@ describe('Phase 5.1 Security Hardening', () => {
       JWT_SECRET: validJwt,
       CLIENT_URL: 'https://jobnest.example.com',
       TRUST_PROXY: 'loopback',
+      REDIS_URL: validRedis,
     })
     assert.equal(prodHop.TRUST_PROXY, 'loopback')
     assert.deepEqual(prodHop.ALLOWED_ORIGINS, ['https://jobnest.example.com'])
@@ -204,15 +212,20 @@ describe('Phase 5.1 Security Hardening', () => {
         `
         import assert from 'node:assert/strict';
         const { default: prodApp } = await import('./src/app.js');
+        const { disconnectRedis } = await import('./src/config/redis.js');
         const { getAuthCookieOptions } = await import('./src/utils/jwt.js');
         const cookieOpts = getAuthCookieOptions();
         assert.equal(cookieOpts.httpOnly, true);
         assert.equal(cookieOpts.secure, true);
         assert.equal(cookieOpts.sameSite, 'lax');
         const s = prodApp.listen(0, '127.0.0.1', async () => {
-          const r = await fetch('http://127.0.0.1:' + s.address().port + '/api/health');
-          assert.match(r.headers.get('strict-transport-security'), /max-age=31536000/);
-          s.close();
+          try {
+            const r = await fetch('http://127.0.0.1:' + s.address().port + '/api/health');
+            assert.match(r.headers.get('strict-transport-security'), /max-age=31536000/);
+          } finally {
+            s.close();
+            await disconnectRedis();
+          }
         });
         `,
       ],
@@ -225,6 +238,7 @@ describe('Phase 5.1 Security Hardening', () => {
           JWT_SECRET: crypto.randomBytes(24).toString('hex'),
           CLIENT_URL: 'https://jobnest.example.com',
           TRUST_PROXY: '1',
+          REDIS_URL: 'redis://127.0.0.1:6379',
         },
         encoding: 'utf8',
       }

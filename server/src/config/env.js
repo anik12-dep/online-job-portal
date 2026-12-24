@@ -82,6 +82,8 @@ const baseEnvSchema = z.object({
   S3_ACCESS_KEY_ID: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
   S3_SECRET_ACCESS_KEY: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
   S3_ENDPOINT: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
+  S3_UPLOAD_URL_EXPIRES_SECONDS: z.coerce.number().int().min(30).max(900).default(300),
+  S3_DOWNLOAD_URL_EXPIRES_SECONDS: z.coerce.number().int().min(30).max(600).default(120),
   REDIS_URL: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
   LOG_LEVEL: z.preprocess(
     emptyToUndefined,
@@ -138,6 +140,24 @@ export function validateEnv(rawEnv = process.env) {
     }
     if (data.S3_ENDPOINT && !parseUrl(data.S3_ENDPOINT)) {
       throw new Error('Invalid S3_ENDPOINT: must be a valid URL')
+    }
+  }
+
+  if (data.REDIS_URL) {
+    const parsedRedis = parseUrl(data.REDIS_URL)
+    if (
+      !parsedRedis ||
+      (parsedRedis.protocol !== 'redis:' && parsedRedis.protocol !== 'rediss:')
+    ) {
+      throw new Error('Invalid REDIS_URL: must use redis:// or rediss:// protocol')
+    }
+  }
+
+  if (data.NODE_ENV === 'production' || data.VERCEL === '1' || data.VERCEL === 'true') {
+    if (!data.REDIS_URL) {
+      throw new Error(
+        'Production configuration error: REDIS_URL is required in production and Vercel environments'
+      )
     }
   }
 
