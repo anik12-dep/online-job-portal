@@ -63,6 +63,14 @@ function EmployerDashboard() {
 
   const [selectedJob, setSelectedJob] = useState(null)
   const [applicants, setApplicants] = useState([])
+  const [applicantsPagination, setApplicantsPagination] = useState({
+    total: 0,
+    page: 1,
+    limit: 50,
+    totalPages: 1,
+    hasNextPage: false,
+    hasPrevPage: false,
+  })
   const [loadingApplicants, setLoadingApplicants] = useState(false)
   const [applicantsError, setApplicantsError] = useState('')
 
@@ -110,13 +118,26 @@ function EmployerDashboard() {
     return () => controller.abort()
   }, [page, statusFilter, reloadKey])
 
-  const loadApplicants = async (job) => {
+  const loadApplicants = async (job, targetPage = 1) => {
     setSelectedJob(job)
     setLoadingApplicants(true)
     setApplicantsError('')
     try {
-      const res = await fetchJobApplications(job._id, { page: 1, limit: 50 })
+      const res = await fetchJobApplications(job._id, {
+        page: targetPage,
+        limit: 50,
+      })
       setApplicants(res?.data?.applications || [])
+      setApplicantsPagination(
+        res?.data?.pagination || {
+          total: 0,
+          page: targetPage,
+          limit: 50,
+          totalPages: 1,
+          hasNextPage: false,
+          hasPrevPage: false,
+        }
+      )
     } catch (err) {
       setApplicantsError(err.message || 'Failed to load applicants.')
     } finally {
@@ -561,58 +582,89 @@ function EmployerDashboard() {
             )}
 
             {!loadingApplicants && !applicantsError && applicants.length > 0 && (
-              <div className="dashboard-list">
-                {applicants.map((app) => (
-                  <div className="dashboard-card" key={app._id}>
-                    <div className="dashboard-card-top">
-                      <div>
-                        <h3>{app.name}</h3>
-                        <p className="company-name">
-                          {app.email} · {app.phone}
-                        </p>
+              <>
+                <div className="dashboard-list">
+                  {applicants.map((app) => (
+                    <div className="dashboard-card" key={app._id}>
+                      <div className="dashboard-card-top">
+                        <div>
+                          <h3>{app.name}</h3>
+                          <p className="company-name">
+                            {app.email} · {app.phone}
+                          </p>
+                        </div>
+
+                        <div className="dashboard-badges">
+                          <label
+                            htmlFor={`app-status-${app._id}`}
+                            className="sr-only"
+                          >
+                            Application status
+                          </label>
+                          <select
+                            id={`app-status-${app._id}`}
+                            className="dashboard-select"
+                            value={app.status}
+                            onChange={(e) =>
+                              handleApplicationStatusChange(app._id, e.target.value)
+                            }
+                          >
+                            {APPLICATION_STATUSES.map((s) => (
+                              <option key={s} value={s}>
+                                {s}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                       </div>
 
-                      <div className="dashboard-badges">
-                        <label
-                          htmlFor={`app-status-${app._id}`}
-                          className="sr-only"
+                      <p className="applicant-cover-letter">{app.coverLetter}</p>
+
+                      <div className="dashboard-card-actions">
+                        <span className="muted-note">
+                          Submitted: {new Date(app.createdAt).toLocaleDateString()}
+                        </span>
+                        <a
+                          href={getResumeDownloadUrl(app._id)}
+                          className="apply-btn btn-sm"
                         >
-                          Application status
-                        </label>
-                        <select
-                          id={`app-status-${app._id}`}
-                          className="dashboard-select"
-                          value={app.status}
-                          onChange={(e) =>
-                            handleApplicationStatusChange(app._id, e.target.value)
-                          }
-                        >
-                          {APPLICATION_STATUSES.map((s) => (
-                            <option key={s} value={s}>
-                              {s}
-                            </option>
-                          ))}
-                        </select>
+                          <Download size={15} /> Download Resume (
+                          {app.resume?.originalName || 'resume'})
+                        </a>
                       </div>
                     </div>
+                  ))}
+                </div>
 
-                    <p className="applicant-cover-letter">{app.coverLetter}</p>
-
-                    <div className="dashboard-card-actions">
-                      <span className="muted-note">
-                        Submitted: {new Date(app.createdAt).toLocaleDateString()}
-                      </span>
-                      <a
-                        href={getResumeDownloadUrl(app._id)}
-                        className="apply-btn btn-sm"
-                      >
-                        <Download size={15} /> Download Resume (
-                        {app.resume?.originalName || 'resume'})
-                      </a>
-                    </div>
+                {applicantsPagination.totalPages > 1 && (
+                  <div className="pagination-bar" aria-label="Applicants pagination">
+                    <button
+                      type="button"
+                      className="pagination-btn"
+                      disabled={!applicantsPagination.hasPrevPage}
+                      onClick={() =>
+                        loadApplicants(selectedJob, applicantsPagination.page - 1)
+                      }
+                    >
+                      <ChevronLeft size={17} /> Previous
+                    </button>
+                    <span className="pagination-info">
+                      Page {applicantsPagination.page} of{' '}
+                      {applicantsPagination.totalPages}
+                    </span>
+                    <button
+                      type="button"
+                      className="pagination-btn"
+                      disabled={!applicantsPagination.hasNextPage}
+                      onClick={() =>
+                        loadApplicants(selectedJob, applicantsPagination.page + 1)
+                      }
+                    >
+                      Next <ChevronRight size={17} />
+                    </button>
                   </div>
-                ))}
-              </div>
+                )}
+              </>
             )}
           </section>
         )}

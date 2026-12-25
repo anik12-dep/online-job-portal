@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import {
   BriefcaseBusiness,
   Mail,
@@ -10,7 +10,7 @@ import { toast } from 'react-toastify'
 import { useAuth } from '../context/useAuth.js'
 
 function Login() {
-  const { login } = useAuth()
+  const { login, user, isAuthenticated, isLoading } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
 
@@ -20,6 +20,14 @@ function Login() {
   })
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+
+  if (!isLoading && isAuthenticated && user && !submitting) {
+    const fallbackDashboard =
+      user.role === 'employer' || user.role === 'admin'
+        ? '/employer/dashboard'
+        : '/my-applications'
+    return <Navigate to={location.state?.from || fallbackDashboard} replace />
+  }
 
   const handleChange = (e) => {
     setFormData((prev) => ({

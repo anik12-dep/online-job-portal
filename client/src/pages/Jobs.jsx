@@ -16,6 +16,19 @@ function Jobs() {
 
   const [searchInput, setSearchInput] = useState(activeSearch)
   const [locationInput, setLocationInput] = useState(activeLocation)
+  const [syncedUrlFilters, setSyncedUrlFilters] = useState({
+    search: activeSearch,
+    location: activeLocation,
+  })
+
+  if (
+    syncedUrlFilters.search !== activeSearch ||
+    syncedUrlFilters.location !== activeLocation
+  ) {
+    setSyncedUrlFilters({ search: activeSearch, location: activeLocation })
+    setSearchInput(activeSearch)
+    setLocationInput(activeLocation)
+  }
 
   const [jobs, setJobs] = useState([])
   const [pagination, setPagination] = useState({
