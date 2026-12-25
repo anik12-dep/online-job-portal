@@ -3,7 +3,7 @@ import { ShieldAlert } from 'lucide-react'
 import { useAuth } from '../context/useAuth.js'
 
 function ProtectedRoute({ children, allowedRoles }) {
-  const { user, isAuthenticated, isLoading } = useAuth()
+  const { user, isAuthenticated, isLoading, isLoggingOut } = useAuth()
   const location = useLocation()
 
   if (isLoading) {
@@ -21,7 +21,7 @@ function ProtectedRoute({ children, allowedRoles }) {
     return (
       <Navigate
         to="/login"
-        state={{ from: `${location.pathname}${location.search}` }}
+        state={isLoggingOut ? null : { from: `${location.pathname}${location.search}` }}
         replace
       />
     )

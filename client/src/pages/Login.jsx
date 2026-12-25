@@ -8,9 +8,14 @@ import {
 } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { useAuth } from '../context/useAuth.js'
+import {
+  getPostAuthLanding,
+  getRoleDashboard,
+  resolvePostAuthRedirect,
+} from '../utils/authRedirect.js'
 
 function Login() {
-  const { login, user, isAuthenticated, isLoading } = useAuth()
+  const { login, user, isAuthenticated, isLoading, isLoggingOut } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
 
@@ -20,13 +25,15 @@ function Login() {
   })
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [authRedirecting, setAuthRedirecting] = useState(false)
 
-  if (!isLoading && isAuthenticated && user && !submitting) {
-    const fallbackDashboard =
-      user.role === 'employer' || user.role === 'admin'
-        ? '/employer/dashboard'
-        : '/my-applications'
-    return <Navigate to={location.state?.from || fallbackDashboard} replace />
+  if (!isLoading && !isLoggingOut && isAuthenticated && user && !submitting && !authRedirecting) {
+    const target = resolvePostAuthRedirect(
+      location.state?.from,
+      user.role,
+      getRoleDashboard(user.role)
+    )
+    return <Navigate to={target} replace />
   }
 
   const handleChange = (e) => {
@@ -43,17 +50,16 @@ function Login() {
     setSubmitting(true)
 
     try {
-      const user = await login(formData)
-      toast.success(`Welcome back, ${user.name}!`)
+      const loggedInUser = await login(formData)
+      setAuthRedirecting(true)
+      toast.success(`Welcome back, ${loggedInUser.name}!`)
 
-      const redirectTo = location.state?.from
-      if (redirectTo) {
-        navigate(redirectTo, { replace: true })
-      } else if (user.role === 'employer' || user.role === 'admin') {
-        navigate('/employer/dashboard', { replace: true })
-      } else {
-        navigate('/jobs', { replace: true })
-      }
+      const target = resolvePostAuthRedirect(
+        location.state?.from,
+        loggedInUser.role,
+        getPostAuthLanding(loggedInUser.role)
+      )
+      navigate(target, { replace: true })
     } catch (err) {
       setError(err.message || 'Unable to log in. Please check your credentials.')
     } finally {

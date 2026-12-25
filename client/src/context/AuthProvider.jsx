@@ -12,6 +12,7 @@ import { AuthContext } from './AuthContext.js'
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [isLoggingOut, setIsLoggingOut] = useState(false)
   const userRef = useRef(null)
 
   useEffect(() => {
@@ -80,10 +81,13 @@ export function AuthProvider({ children }) {
   }, [])
 
   const logout = useCallback(async () => {
+    setIsLoggingOut(true)
+    userRef.current = null
+    setUser(null)
     try {
       await logoutUser()
     } finally {
-      setUser(null)
+      setIsLoggingOut(false)
     }
   }, [])
 
@@ -92,12 +96,13 @@ export function AuthProvider({ children }) {
       user,
       isAuthenticated: Boolean(user),
       isLoading,
+      isLoggingOut,
       login,
       register,
       logout,
       refreshUser: restoreSession,
     }),
-    [user, isLoading, login, register, logout, restoreSession]
+    [user, isLoading, isLoggingOut, login, register, logout, restoreSession]
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

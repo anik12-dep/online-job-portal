@@ -12,9 +12,9 @@ function Navbar() {
   const handleLogout = async () => {
     setLoggingOut(true)
     try {
+      navigate('/login', { replace: true, state: null })
       await logout()
       toast.info('You have been logged out.')
-      navigate('/login')
     } catch {
       toast.error('Failed to log out cleanly.')
     } finally {

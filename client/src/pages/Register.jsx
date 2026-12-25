@@ -11,6 +11,10 @@ import {
 } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { useAuth } from '../context/useAuth.js'
+import {
+  getPostAuthLanding,
+  getRoleDashboard,
+} from '../utils/authRedirect.js'
 
 function Register() {
   const { register, user, isAuthenticated, isLoading } = useAuth()
@@ -27,13 +31,10 @@ function Register() {
   const [error, setError] = useState('')
   const [fieldErrors, setFieldErrors] = useState([])
   const [submitting, setSubmitting] = useState(false)
+  const [authRedirecting, setAuthRedirecting] = useState(false)
 
-  if (!isLoading && isAuthenticated && user && !submitting) {
-    const fallbackDashboard =
-      user.role === 'employer' || user.role === 'admin'
-        ? '/employer/dashboard'
-        : '/my-applications'
-    return <Navigate to={fallbackDashboard} replace />
+  if (!isLoading && isAuthenticated && user && !submitting && !authRedirecting) {
+    return <Navigate to={getRoleDashboard(user.role)} replace />
   }
 
   const handleChange = (e) => {
@@ -68,14 +69,10 @@ function Register() {
           : {}),
       }
 
-      const user = await register(payload)
+      const registeredUser = await register(payload)
+      setAuthRedirecting(true)
       toast.success('Account created successfully!')
-
-      if (user.role === 'employer') {
-        navigate('/employer/dashboard', { replace: true })
-      } else {
-        navigate('/jobs', { replace: true })
-      }
+      navigate(getPostAuthLanding(registeredUser.role), { replace: true })
     } catch (err) {
       setError(err.message || 'Registration failed. Please review your details.')
       if (Array.isArray(err.errors) && err.errors.length > 0) {
