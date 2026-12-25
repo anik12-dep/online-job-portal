@@ -154,6 +154,11 @@ export function validateEnv(rawEnv = process.env) {
   }
 
   if (data.NODE_ENV === 'production' || data.VERCEL === '1' || data.VERCEL === 'true') {
+    if (data.RESUME_STORAGE_PROVIDER !== 's3') {
+      throw new Error(
+        'Production configuration error: RESUME_STORAGE_PROVIDER=s3 is required in production and Vercel environments'
+      )
+    }
     if (!data.REDIS_URL) {
       throw new Error(
         'Production configuration error: REDIS_URL is required in production and Vercel environments'

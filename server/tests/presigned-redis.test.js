@@ -946,8 +946,29 @@ describe('Phase 5.2.4 — Pre-signed S3 Object Storage & Redis Rate Limiting (Mo
     assert.equal(r2Result.requiredHeaders['x-amz-server-side-encryption'], 'AES256')
   })
 
-  it('Priority 2: enforces REDIS_URL in production and Vercel and rejects invalid protocols', () => {
+  it('Priority 2 & Phase 5.2.11: enforces REDIS_URL and RESUME_STORAGE_PROVIDER=s3 in production/Vercel while preserving local dev', () => {
     const validJwt = crypto.randomBytes(24).toString('hex')
+    const validS3Fields = {
+      RESUME_STORAGE_PROVIDER: 's3',
+      S3_BUCKET: 'jobnest-private',
+      S3_REGION: 'us-east-1',
+      S3_ACCESS_KEY_ID: 'test-ak',
+      S3_SECRET_ACCESS_KEY: 'test-sk',
+    }
+
+    // Rejects local/default storage in production and Vercel
+    assert.throws(
+      () =>
+        validateEnv({
+          NODE_ENV: 'production',
+          MONGO_URI: 'mongodb://127.0.0.1:27017/jobnest',
+          JWT_SECRET: validJwt,
+          CLIENT_URL: 'https://jobnest.example.com',
+          TRUST_PROXY: '1',
+          REDIS_URL: 'redis://127.0.0.1:6379',
+        }),
+      /RESUME_STORAGE_PROVIDER=s3 is required in production and Vercel environments/
+    )
 
     assert.throws(
       () =>
@@ -957,6 +978,47 @@ describe('Phase 5.2.4 — Pre-signed S3 Object Storage & Redis Rate Limiting (Mo
           JWT_SECRET: validJwt,
           CLIENT_URL: 'https://jobnest.example.com',
           TRUST_PROXY: '1',
+          REDIS_URL: 'redis://127.0.0.1:6379',
+          RESUME_STORAGE_PROVIDER: 'local',
+        }),
+      /RESUME_STORAGE_PROVIDER=s3 is required in production and Vercel environments/
+    )
+
+    assert.throws(
+      () =>
+        validateEnv({
+          NODE_ENV: 'development',
+          VERCEL: '1',
+          REDIS_URL: 'redis://127.0.0.1:6379',
+          RESUME_STORAGE_PROVIDER: 'local',
+        }),
+      /RESUME_STORAGE_PROVIDER=s3 is required in production and Vercel environments/
+    )
+
+    // Clear validation error when s3 is set without S3 credentials
+    assert.throws(
+      () =>
+        validateEnv({
+          NODE_ENV: 'production',
+          MONGO_URI: 'mongodb://127.0.0.1:27017/jobnest',
+          JWT_SECRET: validJwt,
+          CLIENT_URL: 'https://jobnest.example.com',
+          TRUST_PROXY: '1',
+          REDIS_URL: 'redis://127.0.0.1:6379',
+          RESUME_STORAGE_PROVIDER: 's3',
+        }),
+      /Invalid S3 storage configuration: missing required variables/
+    )
+
+    assert.throws(
+      () =>
+        validateEnv({
+          NODE_ENV: 'production',
+          MONGO_URI: 'mongodb://127.0.0.1:27017/jobnest',
+          JWT_SECRET: validJwt,
+          CLIENT_URL: 'https://jobnest.example.com',
+          TRUST_PROXY: '1',
+          ...validS3Fields,
         }),
       /REDIS_URL is required in production and Vercel environments/
     )
@@ -966,6 +1028,7 @@ describe('Phase 5.2.4 — Pre-signed S3 Object Storage & Redis Rate Limiting (Mo
         validateEnv({
           NODE_ENV: 'development',
           VERCEL: '1',
+          ...validS3Fields,
         }),
       /REDIS_URL is required in production and Vercel environments/
     )
@@ -986,11 +1049,14 @@ describe('Phase 5.2.4 — Pre-signed S3 Object Storage & Redis Rate Limiting (Mo
       CLIENT_URL: 'https://jobnest.example.com',
       TRUST_PROXY: '1',
       REDIS_URL: 'rediss://default:pass@upstash.example.com:6379',
+      ...validS3Fields,
     })
     assert.equal(prodValid.REDIS_URL, 'rediss://default:pass@upstash.example.com:6379')
+    assert.equal(prodValid.RESUME_STORAGE_PROVIDER, 's3')
 
     const devValid = validateEnv({ NODE_ENV: 'development' })
     assert.equal(devValid.REDIS_URL, undefined)
+    assert.equal(devValid.RESUME_STORAGE_PROVIDER, 'local')
 
     // Production middleware fails fast rather than silently falling back to MemoryStore
     const prodLimiterFailure = spawnSync(
@@ -1006,6 +1072,11 @@ describe('Phase 5.2.4 — Pre-signed S3 Object Storage & Redis Rate Limiting (Mo
         process.env.CLIENT_URL = 'https://jobnest.example.com';
         process.env.TRUST_PROXY = '1';
         process.env.REDIS_URL = 'redis://127.0.0.1:6379';
+        process.env.RESUME_STORAGE_PROVIDER = 's3';
+        process.env.S3_BUCKET = 'jobnest-private';
+        process.env.S3_REGION = 'us-east-1';
+        process.env.S3_ACCESS_KEY_ID = 'test-ak';
+        process.env.S3_SECRET_ACCESS_KEY = 'test-sk';
         const { createRateLimiters } = await import('./src/middleware/rateLimit.middleware.js');
         const { disconnectRedis } = await import('./src/config/redis.js');
         assert.throws(() => createRateLimiters({ redisClient: null }), /Distributed rate limiting requires REDIS_URL/);

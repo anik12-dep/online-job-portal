@@ -104,6 +104,11 @@ describe('Phase 5.2.2 MongoDB Index & Query Optimization', () => {
           CLIENT_URL: 'https://jobnest.example.com',
           TRUST_PROXY: '1',
           REDIS_URL: 'redis://127.0.0.1:6379',
+          RESUME_STORAGE_PROVIDER: 's3',
+          S3_BUCKET: 'jobnest-private-resumes',
+          S3_REGION: 'us-east-1',
+          S3_ACCESS_KEY_ID: 'test-access-key',
+          S3_SECRET_ACCESS_KEY: 'test-secret-key',
         },
         encoding: 'utf8',
       }
@@ -212,8 +217,20 @@ describe('Phase 5.2.2 MongoDB Index & Query Optimization', () => {
     // Unique indexes and existing records remain intact
     const userApplied = applyReport.find((r) => r.model === 'User')
     const appApplied = applyReport.find((r) => r.model === 'Application')
+    const uploadSessionDry = dryReport.find((r) => r.model === 'UploadSession')
+    const uploadSessionApplied = applyReport.find((r) => r.model === 'UploadSession')
+    assert.ok(uploadSessionDry, 'UploadSession must be included in inspectAndMigrateIndexes')
+    assert.ok(uploadSessionApplied, 'UploadSession must be included in apply migration report')
     assert.ok(userApplied.uniqueIndexesPreserved.includes('email_1'))
     assert.ok(appApplied.uniqueIndexesPreserved.includes('job_1_applicant_1'))
+    assert.ok(uploadSessionApplied.uniqueIndexesPreserved.includes('sessionId_1'))
+
+    const uploadSessionIndexes = await mongoose.connection
+      .collection('uploadsessions')
+      .indexes()
+    const expiresTtlIdx = uploadSessionIndexes.find((idx) => idx.key?.expiresAt === 1)
+    assert.ok(expiresTtlIdx, 'UploadSession TTL expiresAt index must be synced')
+    assert.equal(expiresTtlIdx.expireAfterSeconds, 86400)
     assert.equal(await Job.countDocuments({ _id: job._id }), 1)
   })
 

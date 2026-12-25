@@ -78,6 +78,13 @@ describe('Phase 5.1 Security Hardening', () => {
   it('strictly validates TRUST_PROXY, production HTTPS CLIENT_URL, and production secrets', () => {
     const validJwt = crypto.randomBytes(24).toString('hex')
     const validRedis = 'redis://127.0.0.1:6379'
+    const validProdStorage = {
+      RESUME_STORAGE_PROVIDER: 's3',
+      S3_BUCKET: 'jobnest-private-resumes',
+      S3_REGION: 'us-east-1',
+      S3_ACCESS_KEY_ID: 'test-access-key',
+      S3_SECRET_ACCESS_KEY: 'test-secret-key',
+    }
 
     assert.throws(
       () =>
@@ -87,6 +94,7 @@ describe('Phase 5.1 Security Hardening', () => {
           CLIENT_URL: 'https://jobnest.example.com',
           TRUST_PROXY: '1',
           REDIS_URL: validRedis,
+          ...validProdStorage,
         }),
       /MONGO_URI is required in production/
     )
@@ -100,6 +108,7 @@ describe('Phase 5.1 Security Hardening', () => {
           CLIENT_URL: 'https://jobnest.example.com',
           TRUST_PROXY: '1',
           REDIS_URL: validRedis,
+          ...validProdStorage,
         }),
       /at least 32 characters/
     )
@@ -113,6 +122,7 @@ describe('Phase 5.1 Security Hardening', () => {
           CLIENT_URL: 'https://jobnest.example.com',
           TRUST_PROXY: '1',
           REDIS_URL: validRedis,
+          ...validProdStorage,
         }),
       /placeholder or weak/
     )
@@ -126,6 +136,7 @@ describe('Phase 5.1 Security Hardening', () => {
           JWT_SECRET: validJwt,
           CLIENT_URL: 'https://jobnest.example.com',
           REDIS_URL: validRedis,
+          ...validProdStorage,
         }),
       /TRUST_PROXY must be explicitly set in production/
     )
@@ -150,6 +161,7 @@ describe('Phase 5.1 Security Hardening', () => {
           CLIENT_URL: '*',
           TRUST_PROXY: 'false',
           REDIS_URL: validRedis,
+          ...validProdStorage,
         }),
       /Invalid CLIENT_URL/
     )
@@ -162,6 +174,7 @@ describe('Phase 5.1 Security Hardening', () => {
           CLIENT_URL: 'http://jobnest.example.com',
           TRUST_PROXY: '1',
           REDIS_URL: validRedis,
+          ...validProdStorage,
         }),
       /must use https:\/\/ in production/
     )
@@ -182,6 +195,7 @@ describe('Phase 5.1 Security Hardening', () => {
       CLIENT_URL: 'https://jobnest.example.com',
       TRUST_PROXY: 'loopback',
       REDIS_URL: validRedis,
+      ...validProdStorage,
     })
     assert.equal(prodHop.TRUST_PROXY, 'loopback')
     assert.deepEqual(prodHop.ALLOWED_ORIGINS, ['https://jobnest.example.com'])
@@ -239,6 +253,11 @@ describe('Phase 5.1 Security Hardening', () => {
           CLIENT_URL: 'https://jobnest.example.com',
           TRUST_PROXY: '1',
           REDIS_URL: 'redis://127.0.0.1:6379',
+          RESUME_STORAGE_PROVIDER: 's3',
+          S3_BUCKET: 'jobnest-private-resumes',
+          S3_REGION: 'us-east-1',
+          S3_ACCESS_KEY_ID: 'test-access-key',
+          S3_SECRET_ACCESS_KEY: 'test-secret-key',
         },
         encoding: 'utf8',
       }

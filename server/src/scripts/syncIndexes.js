@@ -4,8 +4,9 @@ import { connectDB, disconnectDB } from '../config/db.js'
 import { User } from '../models/User.js'
 import { Job } from '../models/Job.js'
 import { Application } from '../models/Application.js'
+import { UploadSession } from '../models/UploadSession.js'
 
-const MODELS = [User, Job, Application]
+const MODELS = [User, Job, Application, UploadSession]
 
 async function listExistingIndexes(model) {
   try {
