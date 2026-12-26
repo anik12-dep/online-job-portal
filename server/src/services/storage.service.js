@@ -1,6 +1,9 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import mongoose from 'mongoose'
 import {
   CopyObjectCommand,
   DeleteObjectCommand,
@@ -72,6 +75,15 @@ async function readStreamWithLimit(body, maxBytes) {
   }
 
   throw new Error('Unsupported S3 response body stream')
+}
+
+function getGridFsBucket() {
+  if (mongoose.connection?.readyState !== 1 || !mongoose.connection?.db) {
+    throw new Error('MongoDB connection is not ready for GridFS resume storage')
+  }
+  return new mongoose.mongo.GridFSBucket(mongoose.connection.db, {
+    bucketName: 'resumes',
+  })
 }
 
 export function createStorageService(
@@ -277,6 +289,21 @@ export function createStorageService(
     },
 
     async saveResume({ buffer, filename, mimeType }) {
+      if (provider === 'gridfs') {
+        const bucket = getGridFsBucket()
+        const uploadStream = bucket.openUploadStream(path.basename(filename), {
+          metadata: { contentType: mimeType },
+        })
+
+        await pipeline(Readable.from(buffer), uploadStream)
+
+        return {
+          storageProvider: 'gridfs',
+          objectKey: uploadStream.id.toString(),
+          path: null,
+        }
+      }
+
       if (provider === 's3') {
         const objectKey = `resumes/${path.basename(filename)}`
         await getS3Client().send(
@@ -311,6 +338,23 @@ export function createStorageService(
     async getResumeDownload(resumeMeta) {
       const targetProvider =
         resumeMeta?.storageProvider || (resumeMeta?.objectKey ? 's3' : 'local')
+
+      if (targetProvider === 'gridfs') {
+        if (!resumeMeta?.objectKey || !mongoose.Types.ObjectId.isValid(resumeMeta.objectKey)) {
+          return null
+        }
+        const bucket = getGridFsBucket()
+        const fileId = new mongoose.Types.ObjectId(resumeMeta.objectKey)
+        const files = await bucket.find({ _id: fileId }).limit(1).toArray()
+        if (!files.length) {
+          return null
+        }
+        return {
+          type: 'stream',
+          stream: bucket.openDownloadStream(fileId),
+          contentLength: files[0].length,
+        }
+      }
 
       if (targetProvider === 's3') {
         if (!resumeMeta?.objectKey || !config.S3_BUCKET) {
@@ -354,6 +398,22 @@ export function createStorageService(
 
       const targetProvider =
         resumeMeta.storageProvider || (resumeMeta.objectKey ? 's3' : 'local')
+
+      if (targetProvider === 'gridfs') {
+        if (!resumeMeta.objectKey || !mongoose.Types.ObjectId.isValid(resumeMeta.objectKey)) {
+          return
+        }
+        try {
+          await getGridFsBucket().delete(new mongoose.Types.ObjectId(resumeMeta.objectKey))
+        } catch (error) {
+          if (!/FileNotFound|File not found/i.test(error?.message || '')) {
+            logger.error('Failed to delete resume object from GridFS', {
+              errorMessage: error.message,
+            })
+          }
+        }
+        return
+      }
 
       if (targetProvider === 's3') {
         if (!resumeMeta.objectKey || !config.S3_BUCKET) return

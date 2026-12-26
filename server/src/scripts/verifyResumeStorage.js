@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises'
+import mongoose from 'mongoose'
 import { connectDB, disconnectDB } from '../config/db.js'
 import { env } from '../config/env.js'
 import { Application } from '../models/Application.js'
@@ -19,18 +20,40 @@ async function auditResumeStorage() {
     const summary = {
       totalApplications: applications.length,
       localRecords: 0,
+      gridfsRecords: 0,
       s3Records: 0,
       localReadable: 0,
       localMissing: 0,
+      gridfsReadable: 0,
+      gridfsMissing: 0,
       s3MissingKey: 0,
       s3Configured: env.RESUME_STORAGE_PROVIDER === 's3' && Boolean(env.S3_BUCKET),
     }
 
     const missingLocalIds = []
+    const bucket = mongoose.connection?.db
+      ? new mongoose.mongo.GridFSBucket(mongoose.connection.db, { bucketName: 'resumes' })
+      : null
 
     for (const app of applications) {
       const resume = app.resume || {}
       const provider = resume.storageProvider || (resume.objectKey ? 's3' : 'local')
+
+      if (provider === 'gridfs') {
+        summary.gridfsRecords += 1
+        if (bucket && resume.objectKey && mongoose.Types.ObjectId.isValid(resume.objectKey)) {
+          const files = await bucket
+            .find({ _id: new mongoose.Types.ObjectId(resume.objectKey) })
+            .limit(1)
+            .toArray()
+          if (files.length > 0) {
+            summary.gridfsReadable += 1
+            continue
+          }
+        }
+        summary.gridfsMissing += 1
+        continue
+      }
 
       if (provider === 's3') {
         summary.s3Records += 1

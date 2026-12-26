@@ -43,6 +43,7 @@ const {
   applicationIdParamSchema,
   downloadResumeQuerySchema,
 } = await import('../src/validators/application.validator.js')
+const { uploadResume, validateUploadedResume } = await import('../src/middleware/upload.middleware.js')
 const { cleanupAbandonedUploads } = await import('../src/scripts/cleanupAbandonedUploads.js')
 const { logger, redactString } = await import('../src/utils/logger.js')
 
@@ -946,7 +947,7 @@ describe('Phase 5.2.4 — Pre-signed S3 Object Storage & Redis Rate Limiting (Mo
     assert.equal(r2Result.requiredHeaders['x-amz-server-side-encryption'], 'AES256')
   })
 
-  it('Priority 2 & Phase 5.2.11: enforces REDIS_URL and RESUME_STORAGE_PROVIDER=s3 in production/Vercel while preserving local dev', () => {
+  it('Academic Vercel setup: defaults prod/Vercel to GridFS, rejects local disk, makes Redis optional, and preserves local dev', () => {
     const validJwt = crypto.randomBytes(24).toString('hex')
     const validS3Fields = {
       RESUME_STORAGE_PROVIDER: 's3',
@@ -956,20 +957,32 @@ describe('Phase 5.2.4 — Pre-signed S3 Object Storage & Redis Rate Limiting (Mo
       S3_SECRET_ACCESS_KEY: 'test-sk',
     }
 
-    // Rejects local/default storage in production and Vercel
-    assert.throws(
-      () =>
-        validateEnv({
-          NODE_ENV: 'production',
-          MONGO_URI: 'mongodb://127.0.0.1:27017/jobnest',
-          JWT_SECRET: validJwt,
-          CLIENT_URL: 'https://jobnest.example.com',
-          TRUST_PROXY: '1',
-          REDIS_URL: 'redis://127.0.0.1:6379',
-        }),
-      /RESUME_STORAGE_PROVIDER=s3 is required in production and Vercel environments/
-    )
+    // Minimal production & Vercel configs work without S3 or Redis, defaulting to GridFS
+    const minimalProd = validateEnv({
+      NODE_ENV: 'production',
+      MONGO_URI: 'mongodb://127.0.0.1:27017/jobnest',
+      JWT_SECRET: validJwt,
+      CLIENT_URL: 'https://jobnest.example.com',
+      TRUST_PROXY: '1',
+    })
+    assert.equal(minimalProd.RESUME_STORAGE_PROVIDER, 'gridfs')
+    assert.equal(minimalProd.REDIS_URL, undefined)
 
+    const minimalVercel = validateEnv({
+      NODE_ENV: 'development',
+      VERCEL: '1',
+    })
+    assert.equal(minimalVercel.RESUME_STORAGE_PROVIDER, 'gridfs')
+    assert.equal(minimalVercel.IS_VERCEL, true)
+
+    const minimalVercelTrue = validateEnv({
+      NODE_ENV: 'development',
+      VERCEL: 'true',
+    })
+    assert.equal(minimalVercelTrue.RESUME_STORAGE_PROVIDER, 'gridfs')
+    assert.equal(minimalVercelTrue.IS_VERCEL, true)
+
+    // Still rejects ephemeral local filesystem storage in production and Vercel
     assert.throws(
       () =>
         validateEnv({
@@ -978,10 +991,9 @@ describe('Phase 5.2.4 — Pre-signed S3 Object Storage & Redis Rate Limiting (Mo
           JWT_SECRET: validJwt,
           CLIENT_URL: 'https://jobnest.example.com',
           TRUST_PROXY: '1',
-          REDIS_URL: 'redis://127.0.0.1:6379',
           RESUME_STORAGE_PROVIDER: 'local',
         }),
-      /RESUME_STORAGE_PROVIDER=s3 is required in production and Vercel environments/
+      /RESUME_STORAGE_PROVIDER="local" is not allowed in production or Vercel environments/
     )
 
     assert.throws(
@@ -989,13 +1001,22 @@ describe('Phase 5.2.4 — Pre-signed S3 Object Storage & Redis Rate Limiting (Mo
         validateEnv({
           NODE_ENV: 'development',
           VERCEL: '1',
-          REDIS_URL: 'redis://127.0.0.1:6379',
           RESUME_STORAGE_PROVIDER: 'local',
         }),
-      /RESUME_STORAGE_PROVIDER=s3 is required in production and Vercel environments/
+      /RESUME_STORAGE_PROVIDER="local" is not allowed in production or Vercel environments/
     )
 
-    // Clear validation error when s3 is set without S3 credentials
+    assert.throws(
+      () =>
+        validateEnv({
+          NODE_ENV: 'development',
+          VERCEL: 'true',
+          RESUME_STORAGE_PROVIDER: 'local',
+        }),
+      /RESUME_STORAGE_PROVIDER="local" is not allowed in production or Vercel environments/
+    )
+
+    // Clear validation error when s3 is explicitly requested without S3 credentials
     assert.throws(
       () =>
         validateEnv({
@@ -1004,35 +1025,12 @@ describe('Phase 5.2.4 — Pre-signed S3 Object Storage & Redis Rate Limiting (Mo
           JWT_SECRET: validJwt,
           CLIENT_URL: 'https://jobnest.example.com',
           TRUST_PROXY: '1',
-          REDIS_URL: 'redis://127.0.0.1:6379',
           RESUME_STORAGE_PROVIDER: 's3',
         }),
       /Invalid S3 storage configuration: missing required variables/
     )
 
-    assert.throws(
-      () =>
-        validateEnv({
-          NODE_ENV: 'production',
-          MONGO_URI: 'mongodb://127.0.0.1:27017/jobnest',
-          JWT_SECRET: validJwt,
-          CLIENT_URL: 'https://jobnest.example.com',
-          TRUST_PROXY: '1',
-          ...validS3Fields,
-        }),
-      /REDIS_URL is required in production and Vercel environments/
-    )
-
-    assert.throws(
-      () =>
-        validateEnv({
-          NODE_ENV: 'development',
-          VERCEL: '1',
-          ...validS3Fields,
-        }),
-      /REDIS_URL is required in production and Vercel environments/
-    )
-
+    // Invalid REDIS_URL protocol is still rejected
     assert.throws(
       () =>
         validateEnv({
@@ -1042,7 +1040,8 @@ describe('Phase 5.2.4 — Pre-signed S3 Object Storage & Redis Rate Limiting (Mo
       /Invalid REDIS_URL/
     )
 
-    const prodValid = validateEnv({
+    // Optional S3 + optional Redis still accepted cleanly in production
+    const prodWithS3Redis = validateEnv({
       NODE_ENV: 'production',
       MONGO_URI: 'mongodb://127.0.0.1:27017/jobnest',
       JWT_SECRET: validJwt,
@@ -1051,45 +1050,54 @@ describe('Phase 5.2.4 — Pre-signed S3 Object Storage & Redis Rate Limiting (Mo
       REDIS_URL: 'rediss://default:pass@upstash.example.com:6379',
       ...validS3Fields,
     })
-    assert.equal(prodValid.REDIS_URL, 'rediss://default:pass@upstash.example.com:6379')
-    assert.equal(prodValid.RESUME_STORAGE_PROVIDER, 's3')
+    assert.equal(prodWithS3Redis.REDIS_URL, 'rediss://default:pass@upstash.example.com:6379')
+    assert.equal(prodWithS3Redis.RESUME_STORAGE_PROVIDER, 's3')
 
     const devValid = validateEnv({ NODE_ENV: 'development' })
     assert.equal(devValid.REDIS_URL, undefined)
     assert.equal(devValid.RESUME_STORAGE_PROVIDER, 'local')
 
-    // Production middleware fails fast rather than silently falling back to MemoryStore
-    const prodLimiterFailure = spawnSync(
+    // Production app boots cleanly without Redis or S3, defaulting to gridfs + memory rate limiting
+    const prodBootCheck = spawnSync(
       'node',
       [
         '--input-type=module',
         '-e',
         `
         import assert from 'node:assert/strict';
-        process.env.NODE_ENV = 'production';
-        process.env.MONGO_URI = 'mongodb://127.0.0.1:27017/jobnest';
-        process.env.JWT_SECRET = 'a'.repeat(32);
-        process.env.CLIENT_URL = 'https://jobnest.example.com';
-        process.env.TRUST_PROXY = '1';
-        process.env.REDIS_URL = 'redis://127.0.0.1:6379';
-        process.env.RESUME_STORAGE_PROVIDER = 's3';
-        process.env.S3_BUCKET = 'jobnest-private';
-        process.env.S3_REGION = 'us-east-1';
-        process.env.S3_ACCESS_KEY_ID = 'test-ak';
-        process.env.S3_SECRET_ACCESS_KEY = 'test-sk';
-        const { createRateLimiters } = await import('./src/middleware/rateLimit.middleware.js');
-        const { disconnectRedis } = await import('./src/config/redis.js');
-        assert.throws(() => createRateLimiters({ redisClient: null }), /Distributed rate limiting requires REDIS_URL/);
-        await disconnectRedis();
+        const { env } = await import('./src/config/env.js');
+        const { getRateLimiterMode } = await import('./src/middleware/rateLimit.middleware.js');
+        const { default: prodApp } = await import('./src/app.js');
+        assert.equal(env.RESUME_STORAGE_PROVIDER, 'gridfs');
+        assert.equal(getRateLimiterMode(), 'memory');
+        const s = prodApp.listen(0, '127.0.0.1', async () => {
+          try {
+            const r = await fetch('http://127.0.0.1:' + s.address().port + '/api/health/live');
+            assert.equal(r.status, 200);
+            assert.match(r.headers.get('strict-transport-security'), /max-age=31536000/);
+          } finally {
+            s.close();
+          }
+        });
         `,
       ],
       {
         cwd: new URL('..', import.meta.url),
-        env: process.env,
+        env: {
+          ...process.env,
+          NODE_ENV: 'production',
+          MONGO_URI: 'mongodb://127.0.0.1:27017/jobnest',
+          JWT_SECRET: 'a'.repeat(32),
+          CLIENT_URL: 'https://jobnest.example.com',
+          TRUST_PROXY: '1',
+          REDIS_URL: '',
+          RESUME_STORAGE_PROVIDER: '',
+          LOG_LEVEL: 'silent',
+        },
         encoding: 'utf8',
       }
     )
-    assert.equal(prodLimiterFailure.status, 0, prodLimiterFailure.stderr)
+    assert.equal(prodBootCheck.status, 0, prodBootCheck.stderr)
   })
 
   it('Priority 3 & 6: uses uploads-pending staging, promotes on apply, cleans up late rejections & expired orphans, and rejects missing/mismatched MIME', async () => {
@@ -1404,5 +1412,153 @@ describe('Phase 5.2.4 — Pre-signed S3 Object Storage & Redis Rate Limiting (Mo
       { headers: { Cookie: seekerCookie } }
     )
     assert.equal(invalidMode.status, 400)
+  })
+
+  it('Academic GridFS storage: uploads validated multipart resumes privately to MongoDB GridFS, streams authorized downloads, and cleans up failures', async () => {
+    const mongooseModule = (await import('mongoose')).default
+    const gridfsStorage = createStorageService({ RESUME_STORAGE_PROVIDER: 'gridfs' })
+    const uploadController = createUploadController(gridfsStorage)
+    const appController = createApplicationController(gridfsStorage)
+
+    const gridApp = express()
+    gridApp.use(cookieParser())
+    gridApp.use(express.json({ limit: '1mb' }))
+    gridApp.post(
+      '/api/uploads/resume-session',
+      authenticate,
+      authorize(USER_ROLES.JOB_SEEKER),
+      validateBody(createUploadSessionSchema),
+      uploadController.createResumeUploadSession
+    )
+    gridApp.post(
+      '/api/jobs/:jobId/apply',
+      authenticate,
+      authorize(USER_ROLES.JOB_SEEKER),
+      validateParams(applyJobParamSchema),
+      uploadResume,
+      validateUploadedResume,
+      appController.applyToJob
+    )
+    gridApp.get(
+      '/api/applications/:id/resume',
+      authenticate,
+      validateParams(applicationIdParamSchema),
+      validateQuery(downloadResumeQuerySchema),
+      appController.downloadApplicationResume
+    )
+    gridApp.use(errorHandler)
+
+    let gridServer
+    let gridUrl
+    await new Promise((resolve) => {
+      gridServer = gridApp.listen(0, '127.0.0.1', () => {
+        gridUrl = `http://127.0.0.1:${gridServer.address().port}`
+        resolve()
+      })
+    })
+
+    try {
+      // 1. Session endpoint signals direct_multipart for GridFS
+      const sessionRes = await fetch(`${gridUrl}/api/uploads/resume-session`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: seekerCookie },
+        body: JSON.stringify({
+          jobId: openJobId,
+          fileName: 'academic-cv.pdf',
+          mimeType: 'application/pdf',
+          size: VALID_PDF_BUFFER.length,
+        }),
+      })
+      assert.equal(sessionRes.status, 200)
+      const sessionJson = await sessionRes.json()
+      assert.equal(sessionJson.data.mode, 'direct_multipart')
+
+      // 2. Spoofed PDF signature is rejected before writing to GridFS
+      const badForm = new FormData()
+      badForm.append('name', 'GridFS Seeker')
+      badForm.append('email', 'gridfs@test.dev')
+      badForm.append('phone', '555-9999')
+      badForm.append('coverLetter', 'Testing GridFS signature validation.')
+      badForm.append(
+        'resume',
+        new Blob([Buffer.from('NOT-A-REAL-PDF')], { type: 'application/pdf' }),
+        'spoof.pdf'
+      )
+      const badRes = await fetch(`${gridUrl}/api/jobs/${openJobId}/apply`, {
+        method: 'POST',
+        headers: { Cookie: seekerCookie },
+        body: badForm,
+      })
+      assert.equal(badRes.status, 400)
+      assert.equal(await mongooseModule.connection.db.collection('resumes.files').countDocuments(), 0)
+
+      // 3. Valid multipart resume uploads privately to GridFS and hides objectKey/path in JSON
+      const goodForm = new FormData()
+      goodForm.append('name', 'GridFS Seeker')
+      goodForm.append('email', 'gridfs@test.dev')
+      goodForm.append('phone', '555-9999')
+      goodForm.append('coverLetter', 'Valid GridFS application for academic deployment.')
+      goodForm.append(
+        'resume',
+        new Blob([VALID_PDF_BUFFER], { type: 'application/pdf' }),
+        'academic-cv.pdf'
+      )
+      const applyRes = await fetch(`${gridUrl}/api/jobs/${openJobId}/apply`, {
+        method: 'POST',
+        headers: { Cookie: seekerCookie },
+        body: goodForm,
+      })
+      assert.equal(applyRes.status, 201)
+      const applyJson = await applyRes.json()
+      const createdApp = applyJson.data.application
+      assert.equal(createdApp.resume.storageProvider, 'gridfs')
+      assert.equal('objectKey' in createdApp.resume, false)
+      assert.equal('path' in createdApp.resume, false)
+      assert.equal(await mongooseModule.connection.db.collection('resumes.files').countDocuments(), 1)
+
+      // 4. Unauthorized user receives 403; applicant & employer receive streamed PDF
+      const forbiddenRes = await fetch(`${gridUrl}/api/applications/${createdApp._id}/resume`, {
+        headers: { Cookie: otherSeekerCookie },
+      })
+      assert.equal(forbiddenRes.status, 403)
+
+      const employerDownload = await fetch(`${gridUrl}/api/applications/${createdApp._id}/resume`, {
+        headers: { Cookie: employerCookie },
+      })
+      assert.equal(employerDownload.status, 200)
+      assert.match(employerDownload.headers.get('content-disposition'), /attachment; filename="academic-cv\.pdf"/)
+      assert.equal(employerDownload.headers.get('x-content-type-options'), 'nosniff')
+      const downloadedBuf = Buffer.from(await employerDownload.arrayBuffer())
+      assert.equal(downloadedBuf.equals(VALID_PDF_BUFFER), true)
+
+      // 5. Duplicate application does not leave orphan GridFS files
+      const dupForm = new FormData()
+      dupForm.append('name', 'GridFS Seeker')
+      dupForm.append('email', 'gridfs@test.dev')
+      dupForm.append('phone', '555-9999')
+      dupForm.append('coverLetter', 'Duplicate application should not leave GridFS file.')
+      dupForm.append(
+        'resume',
+        new Blob([VALID_PDF_BUFFER], { type: 'application/pdf' }),
+        'dup.pdf'
+      )
+      const dupRes = await fetch(`${gridUrl}/api/jobs/${openJobId}/apply`, {
+        method: 'POST',
+        headers: { Cookie: seekerCookie },
+        body: dupForm,
+      })
+      assert.equal(dupRes.status, 409)
+      assert.equal(await mongooseModule.connection.db.collection('resumes.files').countDocuments(), 1)
+
+      // 6. deleteResume removes the GridFS file & chunks cleanly
+      const storedDoc = await Application.findById(createdApp._id).lean()
+      await gridfsStorage.deleteResume(storedDoc.resume)
+      assert.equal(await mongooseModule.connection.db.collection('resumes.files').countDocuments(), 0)
+      assert.equal(await mongooseModule.connection.db.collection('resumes.chunks').countDocuments(), 0)
+    } finally {
+      await mongooseModule.connection.db.collection('resumes.files').deleteMany({}).catch(() => {})
+      await mongooseModule.connection.db.collection('resumes.chunks').deleteMany({}).catch(() => {})
+      await new Promise((resolve) => gridServer.close(resolve))
+    }
   })
 })

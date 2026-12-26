@@ -75,7 +75,10 @@ const baseEnvSchema = z.object({
   JWT_COOKIE_MAX_AGE_DAYS: z.coerce.number().int().positive().default(7),
   COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
   TRUST_PROXY: z.preprocess(emptyToUndefined, z.string().trim().optional()),
-  RESUME_STORAGE_PROVIDER: z.enum(['local', 's3']).default('local'),
+  RESUME_STORAGE_PROVIDER: z.preprocess(
+    emptyToUndefined,
+    z.enum(['local', 'gridfs', 's3']).optional()
+  ),
   RESUME_UPLOAD_DIR: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
   S3_BUCKET: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
   S3_REGION: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
@@ -128,8 +131,17 @@ export function validateEnv(rawEnv = process.env) {
   }
 
   const trustProxy = parseTrustProxy(data.TRUST_PROXY)
+  const isProdOrVercel =
+    data.NODE_ENV === 'production' || data.VERCEL === '1' || data.VERCEL === 'true'
+  const storageProvider = data.RESUME_STORAGE_PROVIDER ?? (isProdOrVercel ? 'gridfs' : 'local')
 
-  if (data.RESUME_STORAGE_PROVIDER === 's3') {
+  if (isProdOrVercel && storageProvider === 'local') {
+    throw new Error(
+      'Production configuration error: RESUME_STORAGE_PROVIDER="local" is not allowed in production or Vercel environments; use "gridfs" or "s3"'
+    )
+  }
+
+  if (storageProvider === 's3') {
     const missingS3 = ['S3_BUCKET', 'S3_REGION', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'].filter(
       (key) => !data[key]
     )
@@ -150,19 +162,6 @@ export function validateEnv(rawEnv = process.env) {
       (parsedRedis.protocol !== 'redis:' && parsedRedis.protocol !== 'rediss:')
     ) {
       throw new Error('Invalid REDIS_URL: must use redis:// or rediss:// protocol')
-    }
-  }
-
-  if (data.NODE_ENV === 'production' || data.VERCEL === '1' || data.VERCEL === 'true') {
-    if (data.RESUME_STORAGE_PROVIDER !== 's3') {
-      throw new Error(
-        'Production configuration error: RESUME_STORAGE_PROVIDER=s3 is required in production and Vercel environments'
-      )
-    }
-    if (!data.REDIS_URL) {
-      throw new Error(
-        'Production configuration error: REDIS_URL is required in production and Vercel environments'
-      )
     }
   }
 
@@ -199,6 +198,7 @@ export function validateEnv(rawEnv = process.env) {
 
   return Object.freeze({
     ...data,
+    RESUME_STORAGE_PROVIDER: storageProvider,
     IS_VERCEL: data.VERCEL === '1' || data.VERCEL === 'true',
     LOG_LEVEL: data.LOG_LEVEL ?? defaultLogLevel,
     MONGO_MAX_POOL_SIZE:

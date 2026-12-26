@@ -36,7 +36,7 @@ const resumeSchema = new mongoose.Schema(
     },
     storageProvider: {
       type: String,
-      enum: ['local', 's3'],
+      enum: ['local', 'gridfs', 's3'],
       default: 'local',
     },
     objectKey: {

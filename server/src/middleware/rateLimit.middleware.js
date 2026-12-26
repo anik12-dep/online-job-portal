@@ -146,7 +146,7 @@ function buildStoreForLimiter({
 
 /**
  * Creates tiered API rate limiters backed by Redis when REDIS_URL (or custom store/client)
- * is configured, falling back to process-local memory in single-instance dev/test setups.
+ * is configured, falling back to express-rate-limit's in-memory store when Redis is omitted.
  */
 export function createRateLimiters(overrides = {}) {
   const windowMs = overrides.windowMs ?? env.RATE_LIMIT_WINDOW_MS
@@ -158,9 +158,7 @@ export function createRateLimiters(overrides = {}) {
     typeof overrides.storeFactory === 'function'
 
   if ((env.NODE_ENV === 'production' || env.IS_VERCEL) && !activeRedisClient && !hasCustomStore) {
-    throw new Error(
-      'Distributed rate limiting requires REDIS_URL in production and Vercel environments'
-    )
+    logger.warn('REDIS_URL is not configured; using in-memory rate limiting for this instance')
   }
 
   const apiStore = buildStoreForLimiter({
