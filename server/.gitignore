@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Uploads and logs
+uploads/
+logs/
+*.log
+npm-debug.log*
+
+# Build / test / OS artifacts
+dist/
+coverage/
+.DS_Store
